@@ -45,11 +45,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.FlashOff
-import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -307,7 +302,7 @@ private fun QrScannerScreen(
                 onClick = onCancel,
                 modifier = Modifier.background(Color(0x66000000), CircleShape),
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
+                Icon(AppIcons.ArrowBack, contentDescription = "返回", tint = Color.White)
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -394,7 +389,7 @@ private fun QrScannerScreen(
                                 .background(if (torchOn) Color(0xFF1A63EB) else Color(0x881E293B), CircleShape),
                         ) {
                             Icon(
-                                if (torchOn) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                                if (torchOn) AppIcons.FlashOn else AppIcons.FlashOff,
                                 contentDescription = "手电筒",
                                 tint = Color.White,
                             )
@@ -411,7 +406,7 @@ private fun QrScannerScreen(
                             .size(50.dp)
                             .background(Color(0x881E293B), CircleShape),
                     ) {
-                        Icon(Icons.Filled.PhotoLibrary, contentDescription = "相册识图", tint = Color.White)
+                        Icon(AppIcons.PhotoLibrary, contentDescription = "相册识图", tint = Color.White)
                     }
                     Spacer(Modifier.height(4.dp))
                     Text("相册识图", color = Color(0xFFE2E8F0), fontSize = 11.sp)

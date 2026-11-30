@@ -29,12 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.EventNote
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.MeetingRoom
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -79,11 +73,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private enum class AppTab(val label: String, val icon: ImageVector) {
-    TIMETABLE("课表", Icons.Outlined.CalendarMonth),
-    GRADES("成绩", Icons.Outlined.School),
-    FREE_ROOMS("空教室", Icons.Outlined.MeetingRoom),
-    EXAMS("考试", Icons.AutoMirrored.Outlined.EventNote),
-    SECOND_CLASS("二课", Icons.Outlined.QrCodeScanner),
+    TIMETABLE("课表", AppIcons.CalendarMonth),
+    GRADES("成绩", AppIcons.School),
+    FREE_ROOMS("空教室", AppIcons.MeetingRoom),
+    EXAMS("考试", AppIcons.EventNote),
+    SECOND_CLASS("二课", AppIcons.QrCodeScanner),
 }
 
 private val MIN_COMFORT_GRID_HEIGHT = 500.dp
