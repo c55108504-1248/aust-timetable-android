@@ -139,6 +139,9 @@ private fun QrScannerScreen(
     var hasFlash by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
     var hintMessage by remember { mutableStateOf<String?>(null) }
+    val closed = remember { AtomicBoolean(false) }
+    var providerRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var analysisRef by remember { mutableStateOf<ImageAnalysis?>(null) }
 
     val scanner = remember {
         BarcodeScanning.getClient(
@@ -151,8 +154,13 @@ private fun QrScannerScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            closed.set(true)
+            analysisRef?.clearAnalyzer()
+            runCatching { providerRef?.unbindAll() }
+            analysisExecutor.execute {
+                runCatching { scanner.close() }
+            }
             analysisExecutor.shutdown()
-            scanner.close()
         }
     }
 
@@ -165,7 +173,7 @@ private fun QrScannerScreen(
     val albumLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || closed.get()) return@rememberLauncherForActivityResult
         hintMessage = "正在识别相册图片…"
         try {
             val image = InputImage.fromFilePath(context, uri)
@@ -193,7 +201,9 @@ private fun QrScannerScreen(
     }
 
     fun applyZoom(target: Float) {
-        val clamped = target.coerceIn(minZoom, maxZoom)
+        val low = minOf(minZoom, maxZoom)
+        val high = maxOf(minZoom, maxZoom)
+        val clamped = target.coerceIn(low, high)
         cameraRef?.cameraControl?.setZoomRatio(clamped)
         currentZoom = clamped
     }
@@ -207,12 +217,14 @@ private fun QrScannerScreen(
                     }
                     val providerFuture = ProcessCameraProvider.getInstance(ctx)
                     providerFuture.addListener({
+                        if (closed.get()) return@addListener
                         val provider = try {
                             providerFuture.get()
                         } catch (_: Exception) {
                             hintMessage = "无法初始化相机，请重试或从相册识图"
                             return@addListener
                         }
+                        providerRef = provider
                         val preview = Preview.Builder().build().also {
                             it.surfaceProvider = previewView.surfaceProvider
                         }
@@ -223,15 +235,20 @@ private fun QrScannerScreen(
                             .setResolutionSelector(resolutionSelector)
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .build()
+                        analysisRef = analysis
                         analysis.setAnalyzer(analysisExecutor) { imageProxy ->
-                            processCameraImage(imageProxy, scanner, onResult)
-                        }
-                        val selector = if (provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
-                            CameraSelector.DEFAULT_BACK_CAMERA
-                        } else {
-                            CameraSelector.DEFAULT_FRONT_CAMERA
+                            processCameraImage(imageProxy, scanner, closed, onResult)
                         }
                         try {
+                            val selector = when {
+                                provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
+                                provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
+                                else -> null
+                            }
+                            if (selector == null) {
+                                hintMessage = "未检测到可用摄像头，请使用下方「相册识图」"
+                                return@addListener
+                            }
                             provider.unbindAll()
                             val bound = provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
                             cameraRef = bound
@@ -420,24 +437,33 @@ private fun QrScannerScreen(
 private fun processCameraImage(
     imageProxy: androidx.camera.core.ImageProxy,
     scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+    closed: AtomicBoolean,
     onResult: (String) -> Unit,
 ) {
+    if (closed.get()) {
+        imageProxy.close()
+        return
+    }
     val mediaImage = imageProxy.image
     if (mediaImage == null) {
         imageProxy.close()
         return
     }
-    val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-    scanner.process(inputImage)
-        .addOnSuccessListener { barcodes ->
-            val raw = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
-            if (raw != null) {
-                onResult(raw)
+    try {
+        val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+        scanner.process(inputImage)
+            .addOnSuccessListener { barcodes ->
+                val raw = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+                if (raw != null) {
+                    onResult(raw)
+                }
             }
-        }
-        .addOnCompleteListener {
-            imageProxy.close()
-        }
+            .addOnCompleteListener {
+                imageProxy.close()
+            }
+    } catch (_: Exception) {
+        imageProxy.close()
+    }
 }
 
 @Composable

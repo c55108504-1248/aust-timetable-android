@@ -185,6 +185,12 @@ internal fun SecondClassTab(
         wv.evaluateJavascript(clickIconJs) { rawResult ->
             if (rawResult == null || !rawResult.contains("clicked_home_icon")) {
                 launchNativeScanner()
+            } else {
+                wv.postDelayed({
+                    if (!scanning) {
+                        launchNativeScanner()
+                    }
+                }, 300L)
             }
         }
     }
@@ -216,6 +222,7 @@ internal fun SecondClassTab(
                 override fun onPageFinished(view: WebView?, url: String?) {
                     loading = false
                     view?.evaluateJavascript(WX_SCAN_SHIM_JS, null)
+                    CookieManager.getInstance().flush()
                 }
 
                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -243,6 +250,7 @@ internal fun SecondClassTab(
 
     DisposableEffect(Unit) {
         onDispose {
+            CookieManager.getInstance().flush()
             persistentWebView.stopLoading()
             persistentWebView.removeJavascriptInterface("HarmonyScanBridge")
             persistentWebView.destroy()

@@ -23,10 +23,13 @@
 - **手机 & 平板双端自适应**：
   - 手机竖屏（`< 600dp`）：底部五标签 `NavigationBar`。
   - 安卓平板 / 折叠屏展开（`>= 600dp`）：左侧 `NavigationRail` 侧边导航栏，成绩 / 空教室 / 考试页自动双列卡片排布。
+- **免服务器动态更新检测**：
+  - 启动静默检测 + 设置页手动「检查更新」，自动轮询国内加速节点与 GitHub Releases，支持同签名无损覆盖升级（保留全部本地课表与登录态）。
 
-## 下载安装
+## 下载安装（永久指向最新版）
 
-前往本仓库右侧 **[Releases](../../releases/latest)** 下载最新 `.apk` 安装包（已验证兼容 Android 手机、安卓平板及华为鸿蒙手机卓易通环境）。
+- **国内免代理高速直链（推荐）**：**[点击直接下载最新版 `aust-timetable-latest.apk`](https://gh-proxy.com/https://github.com/c55108504-1248/aust-timetable-android/releases/latest/download/aust-timetable-latest.apk)**
+- **GitHub 官方发布页**：前往 **[Releases 最新版页面](https://github.com/c55108504-1248/aust-timetable-android/releases/latest)** 下载 `.apk` 安装包（已验证兼容 Android 手机、安卓平板及华为鸿蒙手机卓易通环境）。
 
 ## 本地构建
 

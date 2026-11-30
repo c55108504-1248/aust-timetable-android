@@ -1,0 +1,11 @@
+{
+  "versionCode": 23,
+  "versionName": "2.0.3",
+  "minSupportedCode": 23,
+  "forceUpdate": false,
+  "apkSize": "8.25 MB",
+  "changelog": "1. 修复二课「原生扫码」在开启 R8 混淆裁剪后稳定闪退的重大问题\n2. 加固相机帧分析线程生命周期与平板/卓易通相机容错\n3. 新增免服务器多源自动检测更新（支持国内加速直链下载）",
+  "apkUrl": "https://gh-proxy.com/https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.0.3/aust-timetable-v2.0.3.apk",
+  "githubApkUrl": "https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.0.3/aust-timetable-v2.0.3.apk",
+  "releasePageUrl": "https://github.com/c55108504-1248/aust-timetable-android/releases/latest"
+}

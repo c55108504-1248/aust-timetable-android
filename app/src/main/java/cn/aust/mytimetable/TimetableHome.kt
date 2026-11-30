@@ -88,25 +88,34 @@ fun TimetableHome(model: SchoolViewModel) {
     val prefs = LocalContext.current.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     var mode by rememberSaveable { mutableStateOf(prefs.getString("mode", "system") ?: "system") }
     val state = model.state
+    val updateController = rememberAppUpdateController()
     TimetableTheme(mode) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            if (!state.initialized) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            } else AnimatedContent(targetState = state.signedIn, transitionSpec = {
-                val direction = if (targetState) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
-                slideIntoContainer(direction, tween(300)) togetherWith slideOutOfContainer(direction, tween(300))
-            }, label = "accountNavigation") { signedIn ->
-                if (signedIn) SignedInWorkspace(model, mode) { value ->
-                    mode = value
-                    prefs.edit().putString("mode", value).apply()
-                } else LoginPage(model)
+            Box(Modifier.fillMaxSize()) {
+                if (!state.initialized) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                } else AnimatedContent(targetState = state.signedIn, transitionSpec = {
+                    val direction = if (targetState) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
+                    slideIntoContainer(direction, tween(300)) togetherWith slideOutOfContainer(direction, tween(300))
+                }, label = "accountNavigation") { signedIn ->
+                    if (signedIn) SignedInWorkspace(model, mode, updateController) { value ->
+                        mode = value
+                        prefs.edit().putString("mode", value).apply()
+                    } else LoginPage(model, updateController)
+                }
+                AppUpdateOverlays(updateController)
             }
         }
     }
 }
 
 @Composable
-private fun SignedInWorkspace(model: SchoolViewModel, mode: String, changeMode: (String) -> Unit) {
+private fun SignedInWorkspace(
+    model: SchoolViewModel,
+    mode: String,
+    updateController: AppUpdateController,
+    changeMode: (String) -> Unit,
+) {
     val palette = LocalAppPalette.current
     val context = LocalContext.current
     var activeTabName by rememberSaveable { mutableStateOf(AppTab.TIMETABLE.name) }
@@ -218,6 +227,7 @@ private fun SignedInWorkspace(model: SchoolViewModel, mode: String, changeMode: 
                                     state = state,
                                     semesterLabel = semester?.label,
                                     mode = mode,
+                                    updateController = updateController,
                                     onBack = { settings = false },
                                     onChooseSemester = { chooseSemester = true },
                                     onChangeMode = changeMode,
@@ -250,6 +260,7 @@ private fun SignedInWorkspace(model: SchoolViewModel, mode: String, changeMode: 
                                                 model = model,
                                                 pager = pager,
                                                 now = now,
+                                                hasAvailableUpdate = updateController.availableUpdate != null,
                                                 onChooseWeek = { chooseWeek = true },
                                                 onGoToWeek = goToWeek,
                                                 onAddCourse = { editCourse = null; editing = true },
@@ -595,6 +606,7 @@ private fun TimetableTabContent(
     model: SchoolViewModel,
     pager: androidx.compose.foundation.pager.PagerState,
     now: ZonedDateTime,
+    hasAvailableUpdate: Boolean,
     onChooseWeek: () -> Unit,
     onGoToWeek: (Int) -> Unit,
     onAddCourse: () -> Unit,
@@ -641,7 +653,19 @@ private fun TimetableTabContent(
                 if (state.viewingCurrent) HeaderButton("同步", enabled = !state.busy && !state.storageProblem) {
                     model.readCurrent()
                 }
-                HeaderButton("设置", onClick = onOpenSettings)
+                Box {
+                    HeaderButton("设置", onClick = onOpenSettings)
+                    if (hasAvailableUpdate) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 2.dp, end = 2.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(palette.danger),
+                        )
+                    }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -716,6 +740,7 @@ private fun SettingsPage(
     state: cn.aust.mytimetable.school.SchoolUiState,
     semesterLabel: String?,
     mode: String,
+    updateController: AppUpdateController,
     onBack: () -> Unit,
     onChooseSemester: () -> Unit,
     onChangeMode: (String) -> Unit,
@@ -725,6 +750,7 @@ private fun SettingsPage(
     onLogout: () -> Unit,
 ) {
     val palette = LocalAppPalette.current
+    val remoteUpdate = updateController.availableUpdate
     Box(
         Modifier.fillMaxSize().background(palette.bgPage),
         contentAlignment = Alignment.TopCenter,
@@ -805,6 +831,66 @@ private fun SettingsPage(
                 }
             }
 
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = palette.bgSurface,
+                border = BorderStroke(0.6.dp, palette.borderSubtle),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("版本与更新", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (remoteUpdate != null) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = palette.dangerSoft,
+                            ) {
+                                Text(
+                                    "有新版 v${remoteUpdate.versionName}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.danger,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        } else {
+                            Text(
+                                "当前 v${updateController.localVersionName}",
+                                fontSize = 12.sp,
+                                color = palette.textMuted,
+                            )
+                        }
+                    }
+                    Text(
+                        "自动从国内加速节点与 GitHub 同步检测新版，覆盖安装保留全部课表数据。",
+                        fontSize = 12.sp,
+                        color = palette.textMuted,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FilledTonalButton(
+                            onClick = { updateController.triggerCheck(manual = true) },
+                            enabled = !updateController.checking,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                when {
+                                    updateController.checking -> "正在检查…"
+                                    remoteUpdate != null -> "查看新版 v${remoteUpdate.versionName}"
+                                    else -> "检查更新"
+                                },
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { updateController.openUrl(AppUpdateChecker.GITHUB_RELEASES_LATEST_PAGE) },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("GitHub 发布页") }
+                    }
+                }
+            }
+
             OutlinedButton(
                 onClick = onOpenPortal,
                 enabled = !state.busy,
@@ -824,7 +910,7 @@ private fun SettingsPage(
 }
 
 @Composable
-private fun LoginPage(model: SchoolViewModel) {
+private fun LoginPage(model: SchoolViewModel, updateController: AppUpdateController) {
     val palette = LocalAppPalette.current
     val context = LocalContext.current
     // Credentials deliberately do not survive saved-instance-state serialization.
@@ -925,6 +1011,21 @@ private fun LoginPage(model: SchoolViewModel) {
                     enabled = !state.busy,
                 ) {
                     Text("打不开或需要验证码？使用教务网页版", fontSize = 12.sp, color = palette.textSecondary)
+                }
+                TextButton(
+                    onClick = { updateController.triggerCheck(manual = true) },
+                    enabled = !updateController.checking,
+                ) {
+                    val remote = updateController.availableUpdate
+                    Text(
+                        when {
+                            updateController.checking -> "正在检查新版本…"
+                            remote != null -> "发现新版本 v${remote.versionName} · 点击下载更新"
+                            else -> "当前版本 v${updateController.localVersionName} · 检查更新"
+                        },
+                        fontSize = 12.sp,
+                        color = if (remote != null) palette.accent else palette.textMuted,
+                    )
                 }
                 if (state.vaultProblem) {
                     TextButton(onClick = model::logout, enabled = !state.busy) { Text("重置登录") }
