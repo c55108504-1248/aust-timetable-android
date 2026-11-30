@@ -355,14 +355,14 @@ internal fun FreeRoomsTab(
                                     val pair = pairs[idx]
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         pair.forEach { room ->
-                                            RoomOccupancyCard(room, Modifier.weight(1f))
+                                            RoomOccupancyCard(room, occupancy?.maxUnit ?: 10, Modifier.weight(1f))
                                         }
                                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                                     }
                                 }
                             } else {
                                 items(filteredRooms.size, key = { idx -> "${filteredRooms[idx].buildingName}_${filteredRooms[idx].roomName}_$idx" }) { idx ->
-                                    RoomOccupancyCard(filteredRooms[idx], Modifier.fillMaxWidth())
+                                    RoomOccupancyCard(filteredRooms[idx], occupancy?.maxUnit ?: 10, Modifier.fillMaxWidth())
                                 }
                             }
                             item(key = "bottom") { Spacer(Modifier.height(16.dp)) }
@@ -375,9 +375,9 @@ internal fun FreeRoomsTab(
 }
 
 @Composable
-private fun RoomOccupancyCard(room: ClassroomOccupancy, modifier: Modifier = Modifier) {
+private fun RoomOccupancyCard(room: ClassroomOccupancy, maxUnit: Int, modifier: Modifier = Modifier) {
     val palette = LocalAppPalette.current
-    val unitLimit = if (room.occupyUnits.size > 10) 12 else maxOf(room.occupyUnits.size, 10)
+    val unitLimit = maxOf(room.occupyUnits.size, maxUnit.coerceIn(1, 14)).coerceAtMost(14)
     val units = List(unitLimit) { idx -> if (idx < room.occupyUnits.size) room.occupyUnits[idx] else false }
 
     Surface(

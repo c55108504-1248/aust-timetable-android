@@ -184,14 +184,29 @@ object SchoolProtocol {
         val rooms = rawRooms.mapNotNull { rEl ->
             if (!rEl.isJsonObject) return@mapNotNull null
             val rObj = rEl.asJsonObject
-            val rawUnits = rObj.get("occupy_units")?.takeIf { it.isJsonArray }?.asJsonArray ?: JsonArray()
-            val units = rawUnits.map { u ->
-                if (u.isJsonPrimitive) {
-                    val text = u.asString.trim().lowercase(Locale.ROOT)
-                    text == "1" || text == "true"
-                } else {
-                    false
+            val rawUnits = rObj.get("occupy_units")
+            val units: List<Boolean> = when {
+                rawUnits == null || rawUnits.isJsonNull -> emptyList()
+                rawUnits.isJsonArray -> rawUnits.asJsonArray.map { u ->
+                    if (u.isJsonPrimitive) {
+                        val text = u.asString.trim().lowercase(Locale.ROOT)
+                        text == "1" || text == "true"
+                    } else {
+                        false
+                    }
                 }
+                rawUnits.isJsonPrimitive -> {
+                    val str = rawUnits.asString.trim()
+                    when {
+                        str.isEmpty() -> emptyList()
+                        str.contains(",") -> str.split(",").map { part ->
+                            val t = part.trim().lowercase(Locale.ROOT)
+                            t == "1" || t == "true"
+                        }
+                        else -> str.filter { !it.isWhitespace() }.map { ch -> ch == '1' }
+                    }
+                }
+                else -> emptyList()
             }
             ClassroomOccupancy(
                 roomName = rObj.optionalString("room_name").ifBlank { "未知教室" },
@@ -199,7 +214,7 @@ object SchoolProtocol {
                 buildingName = rObj.optionalString("building_name"),
                 floor = rObj.optionalString("floor"),
                 roomCapacity = rObj.optionalString("room_capacity"),
-                roomType = rObj.optionalString("type"),
+                roomType = rObj.optionalString("room_type").ifBlank { rObj.optionalString("type") },
                 occupyUnits = units,
             )
         }

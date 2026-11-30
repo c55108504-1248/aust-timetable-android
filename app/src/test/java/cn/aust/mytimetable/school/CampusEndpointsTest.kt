@@ -93,6 +93,15 @@ class CampusEndpointsTest {
                     "room_capacity": 120,
                     "type": "多媒体教室",
                     "occupy_units": ["1", "1", "0", "0", 1, 0, "false", "true"]
+                  },
+                  {
+                    "room_name": "明理南101",
+                    "campus_name": "校本部",
+                    "building_name": "明理南楼",
+                    "floor": "1",
+                    "room_capacity": "89",
+                    "room_type": "普通教室",
+                    "occupy_units": "1100110010"
                   }
                 ]
               }
@@ -101,8 +110,10 @@ class CampusEndpointsTest {
         val day = SchoolProtocol.buildingOccupancy(JsonParser.parseString(occRaw))
         assertEquals("2026-11-30", day.date)
         assertEquals(12, day.maxUnit)
-        assertEquals(1, day.rooms.size)
+        assertEquals(2, day.rooms.size)
         assertEquals(listOf(true, true, false, false, true, false, false, true), day.rooms[0].occupyUnits)
+        assertEquals("普通教室", day.rooms[1].roomType)
+        assertEquals(listOf(true, true, false, false, true, true, false, false, true, false), day.rooms[1].occupyUnits)
     }
 
     @Test fun parsesAndSortsExamTasks() {
