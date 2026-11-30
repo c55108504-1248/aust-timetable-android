@@ -94,3 +94,70 @@ data class SemesterChoice(val business: BusinessType, val semester: Semester, va
 data class SemesterCatalog(val currentId: String, val semesters: List<Semester>) {
     val current: Semester get() = semesters.single { it.id == currentId }
 }
+
+data class ExamGradeSubItem(
+    val type: String,
+    val scoreText: String,
+    val passed: Boolean,
+)
+
+data class CourseGradeItem(
+    val lessonId: String,
+    val courseName: String,
+    val courseCredit: String,
+    val courseGp: String,
+    val scoreText: String,
+    val passed: Boolean,
+    val subGrades: List<ExamGradeSubItem>,
+)
+
+data class SemesterGradeGroup(
+    val semesterId: String,
+    val semesterLabel: String,
+    val semesterGp: String,
+    val semesterCredits: String,
+    val lessons: List<CourseGradeItem>,
+)
+
+data class GradeReport(
+    val totalGp: String,
+    val totalCredits: String,
+    val semesters: List<SemesterGradeGroup>,
+)
+
+data class BuildingItem(
+    val id: String,
+    val name: String,
+)
+
+data class CampusItem(
+    val id: String,
+    val name: String,
+    val buildings: List<BuildingItem>,
+)
+
+data class ClassroomOccupancy(
+    val roomName: String,
+    val campusName: String,
+    val buildingName: String,
+    val floor: String,
+    val roomCapacity: String,
+    val roomType: String,
+    val occupyUnits: List<Boolean>,
+)
+
+data class BuildingOccupancyDay(
+    val date: String,
+    val maxUnit: Int,
+    val rooms: List<ClassroomOccupancy>,
+)
+
+data class ExamTaskItem(
+    val courseName: String,
+    val date: String,
+    val timeStart: String,
+    val timeEnd: String,
+    val placeName: String,
+    val examTypeName: String,
+    val finished: Boolean,
+)

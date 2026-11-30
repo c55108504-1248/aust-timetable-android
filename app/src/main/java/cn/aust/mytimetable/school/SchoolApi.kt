@@ -16,8 +16,17 @@ class HttpsSchoolTransport : SchoolTransport {
     private val random = SecureRandom()
 
     override fun post(path: String, fields: Map<String, String>, secret: String): JsonElement {
-        require(path in setOf("/verify-code", "/login", "/common/get-biz-types", "/common/get-semester",
-            "/student/course/schedule/get-course-tables"))
+        require(path in setOf(
+            "/verify-code",
+            "/login",
+            "/common/get-biz-types",
+            "/common/get-semester",
+            "/student/course/schedule/get-course-tables",
+            "/student/exam/grade/get-grades",
+            "/room/borrow/campus/building/search",
+            "/room/borrow/occupancy/search",
+            "/student/exam/schedule/lesson/get-exam-tasks",
+        ))
         val connection = URL("https://jwglyd.aust.edu.cn/app-ws/ws/app-service$path")
             .openConnection() as HttpsURLConnection
         try {
@@ -120,4 +129,48 @@ class SchoolApi(private val transport: SchoolTransport = HttpsSchoolTransport())
         }
         return result
     }
+
+    fun examGrades(
+        session: SchoolSession,
+        businessId: String,
+        semesterLabelMap: Map<String, String> = emptyMap(),
+    ): GradeReport = SchoolProtocol.gradeReport(
+        transport.post(
+            "/student/exam/grade/get-grades",
+            mapOf("token" to session.token, "biz_type_id" to businessId, "kind" to "all"),
+            session.secret,
+        ),
+        semesterLabelMap,
+    )
+
+    fun campusBuildings(session: SchoolSession): List<CampusItem> = SchoolProtocol.campusBuildings(
+        transport.post(
+            "/room/borrow/campus/building/search",
+            mapOf("token" to session.token, "authorized" to "false"),
+            session.secret,
+        ),
+    )
+
+    fun buildingOccupancy(session: SchoolSession, date: LocalDate, buildingId: String): BuildingOccupancyDay =
+        SchoolProtocol.buildingOccupancy(
+            transport.post(
+                "/room/borrow/occupancy/search",
+                mapOf(
+                    "token" to session.token,
+                    "start_date" to date.toString(),
+                    "end_date" to date.toString(),
+                    "building_id" to buildingId,
+                ),
+                session.secret,
+            ),
+        )
+
+    fun examTasks(session: SchoolSession, businessId: String, semesterId: String): List<ExamTaskItem> =
+        SchoolProtocol.examTasks(
+            transport.post(
+                "/student/exam/schedule/lesson/get-exam-tasks",
+                mapOf("token" to session.token, "biz_type_id" to businessId, "semester_id" to semesterId),
+                session.secret,
+            ),
+        )
 }

@@ -58,7 +58,8 @@ internal fun CourseEditor(semester: Semester, original: SchoolCourse?, busy: Boo
                     Box(Modifier.align(Alignment.CenterEnd)) { HeaderButton(if (busy) "稍候" else "保存", enabled = !busy) { submit() } }
                 }
                 HorizontalDivider()
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("课程信息", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), enabled = !busy, label = { Text("课程名称") }, singleLine = true)
                     OutlinedTextField(teacher, { teacher = it }, Modifier.fillMaxWidth(), enabled = !busy, label = { Text("教师") }, singleLine = true)
@@ -100,6 +101,7 @@ internal fun CourseEditor(semester: Semester, original: SchoolCourse?, busy: Boo
                     }
                     if (original == null) OutlinedButton(onClick = { slots = slots + slots.last().copy(weeks = emptySet(), location = "") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("＋ 添加安排") }
                     if (original != null) FilledTonalButton(onClick = { confirmation = "delete" }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("删除这次上课", color = MaterialTheme.colorScheme.error) }
+                }
                 }
             }
         }

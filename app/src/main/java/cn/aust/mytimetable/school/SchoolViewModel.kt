@@ -39,6 +39,20 @@ data class SchoolUiState(
     val notice: String? = null,
     val backupPreview: BackupSummary? = null,
     val syncReview: SyncReview? = null,
+    val gradeReport: GradeReport? = null,
+    val gradesLoading: Boolean = false,
+    val gradesError: String? = null,
+    val campuses: List<CampusItem> = emptyList(),
+    val selectedCampusId: String = "",
+    val selectedBuildingId: String = "",
+    val freeRoomDate: LocalDate = LocalDate.now(ZoneId.of("Asia/Shanghai")),
+    val buildingOccupancy: BuildingOccupancyDay? = null,
+    val freeRoomsLoading: Boolean = false,
+    val freeRoomsError: String? = null,
+    val examTasks: List<ExamTaskItem> = emptyList(),
+    val examsLoaded: Boolean = false,
+    val examsLoading: Boolean = false,
+    val examsError: String? = null,
 ) {
     val viewingCurrent: Boolean get() = stored == null || currentKey == semesterKey(stored.download.business.id, stored.download.semester.id)
 }
@@ -217,7 +231,14 @@ class SchoolViewModel(application: Application) : AndroidViewModel(application) 
         pendingBackup = null
         WeeklySync.cancel(getApplication())
         val ticket = epoch.invalidate()
-        state = state.copy(busy = true, signedIn = false, status = "正在退出登录…", error = null, syncNotice = null, businesses = emptyList(), backupPreview = null, syncReview = null)
+        state = state.copy(
+            busy = true, signedIn = false, status = "正在退出登录…", error = null, syncNotice = null,
+            businesses = emptyList(), backupPreview = null, syncReview = null,
+            gradeReport = null, gradesLoading = false, gradesError = null,
+            campuses = emptyList(), selectedCampusId = "", selectedBuildingId = "",
+            buildingOccupancy = null, freeRoomsLoading = false, freeRoomsError = null,
+            examTasks = emptyList(), examsLoaded = false, examsLoading = false, examsError = null,
+        )
         worker.execute {
             saved = null
             try {
@@ -405,6 +426,146 @@ class SchoolViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun dismissNotice() { state = state.copy(notice = null) }
+
+    fun loadGrades(force: Boolean = false) {
+        if (!state.signedIn || state.gradesLoading) return
+        if (!force && state.gradeReport != null) return
+        val ticket = epoch.current()
+        val existingLabels = buildMap {
+            state.semesters.forEach { put(it.semester.id, it.semester.label) }
+            state.stored?.download?.semester?.let { put(it.id, it.label) }
+        }
+        val preferredBusiness = state.stored?.download?.business
+        state = state.copy(gradesLoading = true, gradesError = null)
+        worker.execute {
+            try {
+                val report = authenticated(ticket) { login ->
+                    val business = preferredBusiness ?: api.businessTypes(login.session).first()
+                    val labelMap = LinkedHashMap(existingLabels)
+                    try {
+                        val catalog = api.semesters(login.session, business)
+                        catalog.semesters.forEach { labelMap[it.id] = it.label }
+                    } catch (_: Exception) {
+                        // Fall back to locally known semester labels if catalog lookup fails.
+                    }
+                    api.examGrades(login.session, business.id, labelMap)
+                }
+                publish(ticket) { it.copy(gradeReport = report, gradesLoading = false, gradesError = null) }
+            } catch (e: Exception) {
+                val message = if (e is SchoolFailure) e.message ?: "成绩查询失败。" else "暂时无法获取成绩，请稍后重试。"
+                publish(ticket) { it.copy(gradesLoading = false, gradesError = message) }
+            }
+        }
+    }
+
+    fun loadCampusAndRooms(force: Boolean = false) {
+        if (!state.signedIn || state.freeRoomsLoading) return
+        if (!force && state.campuses.isNotEmpty() && state.buildingOccupancy != null) return
+        val ticket = epoch.current()
+        val targetDate = state.freeRoomDate
+        val prevCampusId = state.selectedCampusId
+        val prevBuildingId = state.selectedBuildingId
+        state = state.copy(freeRoomsLoading = true, freeRoomsError = null)
+        worker.execute {
+            try {
+                val result = authenticated(ticket) { login ->
+                    val campuses = api.campusBuildings(login.session)
+                    val campus = campuses.firstOrNull { it.id == prevCampusId }
+                        ?: campuses.firstOrNull { it.buildings.isNotEmpty() }
+                        ?: campuses.firstOrNull()
+                    val building = campus?.buildings?.firstOrNull { it.id == prevBuildingId }
+                        ?: campus?.buildings?.firstOrNull()
+                    val occupancy = building?.let { api.buildingOccupancy(login.session, targetDate, it.id) }
+                    Triple(campuses, Pair(campus?.id.orEmpty(), building?.id.orEmpty()), occupancy)
+                }
+                publish(ticket) {
+                    it.copy(
+                        campuses = result.first,
+                        selectedCampusId = result.second.first,
+                        selectedBuildingId = result.second.second,
+                        buildingOccupancy = result.third,
+                        freeRoomsLoading = false,
+                        freeRoomsError = null,
+                    )
+                }
+            } catch (e: Exception) {
+                val message = if (e is SchoolFailure) e.message ?: "空教室查询失败。" else "暂时无法获取空教室，请稍后重试。"
+                publish(ticket) { it.copy(freeRoomsLoading = false, freeRoomsError = message) }
+            }
+        }
+    }
+
+    fun selectCampus(campusId: String) {
+        val campus = state.campuses.firstOrNull { it.id == campusId } ?: return
+        val nextBuildingId = campus.buildings.firstOrNull()?.id.orEmpty()
+        state = state.copy(selectedCampusId = campusId, selectedBuildingId = nextBuildingId)
+        if (nextBuildingId.isNotEmpty()) {
+            queryBuildingOccupancy(nextBuildingId, state.freeRoomDate)
+        } else {
+            state = state.copy(buildingOccupancy = BuildingOccupancyDay(state.freeRoomDate.toString(), 12, emptyList()))
+        }
+    }
+
+    fun selectBuilding(buildingId: String) {
+        if (buildingId.isBlank()) return
+        state = state.copy(selectedBuildingId = buildingId)
+        queryBuildingOccupancy(buildingId, state.freeRoomDate)
+    }
+
+    fun selectFreeRoomDate(date: LocalDate) {
+        state = state.copy(freeRoomDate = date)
+        val buildingId = state.selectedBuildingId
+        if (buildingId.isNotEmpty()) {
+            queryBuildingOccupancy(buildingId, date)
+        } else {
+            loadCampusAndRooms(force = true)
+        }
+    }
+
+    private fun queryBuildingOccupancy(buildingId: String, date: LocalDate) {
+        if (!state.signedIn) return
+        val ticket = epoch.current()
+        state = state.copy(freeRoomsLoading = true, freeRoomsError = null)
+        worker.execute {
+            try {
+                val occupancy = authenticated(ticket) { login ->
+                    api.buildingOccupancy(login.session, date, buildingId)
+                }
+                publish(ticket) {
+                    if (it.selectedBuildingId == buildingId && it.freeRoomDate == date) {
+                        it.copy(buildingOccupancy = occupancy, freeRoomsLoading = false, freeRoomsError = null)
+                    } else {
+                        it.copy(freeRoomsLoading = false)
+                    }
+                }
+            } catch (e: Exception) {
+                val message = if (e is SchoolFailure) e.message ?: "空教室查询失败。" else "暂时无法获取教室占用，请稍后重试。"
+                publish(ticket) { it.copy(freeRoomsLoading = false, freeRoomsError = message) }
+            }
+        }
+    }
+
+    fun loadExamTasks(force: Boolean = false) {
+        if (!state.signedIn || state.examsLoading) return
+        if (!force && state.examsLoaded) return
+        val ticket = epoch.current()
+        val preferredBusiness = state.stored?.download?.business
+        val preferredSemester = state.stored?.download?.semester
+        state = state.copy(examsLoading = true, examsError = null)
+        worker.execute {
+            try {
+                val tasks = authenticated(ticket) { login ->
+                    val business = preferredBusiness ?: api.businessTypes(login.session).first()
+                    val semester = preferredSemester ?: api.semester(login.session, business)
+                    api.examTasks(login.session, business.id, semester.id)
+                }
+                publish(ticket) { it.copy(examTasks = tasks, examsLoaded = true, examsLoading = false, examsError = null) }
+            } catch (e: Exception) {
+                val message = if (e is SchoolFailure) e.message ?: "考试安排查询失败。" else "暂时无法获取考试安排，请稍后重试。"
+                publish(ticket) { it.copy(examsLoading = false, examsError = message) }
+            }
+        }
+    }
 
     private fun backupTask(status: String, action: (Long, String) -> Unit) {
         if (state.busy || !state.signedIn) return
