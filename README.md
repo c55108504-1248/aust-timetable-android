@@ -8,6 +8,10 @@
 
 > 个人开源项目，非安徽理工大学官方应用。首次使用需要有效的安徽理工大学教务账号；所有凭据仅通过 Android Keystore 硬件级加密保存于本机，直接连接学校系统，无任何第三方中转服务器。
 
+> **双端项目仓库**：
+> - **Android 手机与平板双端版（本仓库）**：Kotlin + Jetpack Compose，兼容 Android 手机、安卓平板及鸿蒙卓易通
+> - **HarmonyOS NEXT 纯血鸿蒙原生版**：[c55108504-1248/aust-timetable-harmonyos](https://github.com/c55108504-1248/aust-timetable-harmonyos)
+
 ## 核心功能
 
 - **08:00—22:00 全天时间轴周视图**：
