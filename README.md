@@ -5,6 +5,11 @@
 <h1 align="center">安理课表 · AUST Timetable</h1>
 <p align="center">面向安徽理工大学学生的纯客户端直连校园工具 · Android 手机 & 平板双端自适应</p>
 <p align="center">Android 8.0+ · Kotlin · Jetpack Compose · Room · CameraX + ML Kit · MIT</p>
+<p align="center">
+  <a href="https://github.com/c55108504-1248/aust-timetable-android/releases/latest"><img src="https://img.shields.io/github/v/release/c55108504-1248/aust-timetable-android?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=blue" alt="Latest Release"></a>
+  <a href="https://github.com/c55108504-1248/aust-timetable-android/releases"><img src="https://img.shields.io/github/downloads/c55108504-1248/aust-timetable-android/total?label=APK%E6%80%BB%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen" alt="GitHub Downloads"></a>
+  <a href="https://github.com/c55108504-1248/aust-timetable-android/stargazers"><img src="https://img.shields.io/github/stars/c55108504-1248/aust-timetable-android?label=Stars&color=yellow" alt="GitHub Stars"></a>
+</p>
 
 > 个人开源项目，非安徽理工大学官方应用。首次使用需要有效的安徽理工大学教务账号；所有凭据仅通过 Android Keystore 硬件级加密保存于本机，直接连接学校系统，无任何第三方中转服务器。
 
