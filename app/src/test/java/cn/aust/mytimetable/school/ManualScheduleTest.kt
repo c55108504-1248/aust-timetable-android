@@ -42,6 +42,18 @@ class ManualScheduleTest {
     @Test fun adjacentCoursesAndExactlyOneHourAreAllowed() {
         assertEquals(2, expand(slot(start = "20:00", end = "21:00"), slot(start = "21:00", end = "22:00")).size)
     }
+    @Test fun customCourseOverlappingExistingCourseIsAllowed() {
+        val existing = SchoolCourse(
+            "school-1", "模拟电子技术", LocalDate.parse("2026-09-25"),
+            LocalTime.parse("19:20"), LocalTime.parse("21:00"), listOf("教师"), listOf("A101"),
+        )
+        val custom = ManualSchedule.expand(
+            semester, "体育保健（3）", "体育老师", "",
+            listOf(slot(weeks = setOf(4), day = DayOfWeek.FRIDAY, start = "19:20", end = "21:55")),
+        )
+        CourseRules.validate(listOf(existing) + custom, DateRange(semester.start, semester.end))
+        assertEquals(1, custom.size)
+    }
     @Test fun courseAndTeacherRequiredButLocationOptional() {
         assertThrows(SchoolFailure::class.java) { ManualSchedule.expand(semester, "", "老师", "", listOf(slot())) }
         assertThrows(SchoolFailure::class.java) { ManualSchedule.expand(semester, "实验", " ", "", listOf(slot())) }

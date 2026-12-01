@@ -15,12 +15,13 @@ class AppUpdateCheckerTest {
         assertTrue("version.json must exist at repository root", repoJson.exists())
 
         val info = AppUpdateChecker.parseVersionManifest(repoJson.readText(Charsets.UTF_8))
-        assertEquals(23, info.versionCode)
-        assertEquals("2.0.3", info.versionName)
-        assertFalse(info.isNewerThan(23, "2.0.3"))
-        assertTrue(info.isNewerThan(22, "2.0.2"))
+        assertEquals(24, info.versionCode)
+        assertEquals("2.0.4", info.versionName)
+        assertFalse(info.isNewerThan(24, "2.0.4"))
+        assertTrue(info.isNewerThan(23, "2.0.3"))
         assertTrue(info.isMandatoryFor(22))
         assertFalse(info.isMandatoryFor(23))
+        assertFalse(info.isMandatoryFor(24))
         assertTrue(info.primaryDownloadUrl.startsWith("https://"))
     }
 

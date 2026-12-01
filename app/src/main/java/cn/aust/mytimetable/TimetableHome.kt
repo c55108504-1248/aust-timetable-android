@@ -967,17 +967,18 @@ private fun LoginPage(model: SchoolViewModel, updateController: AppUpdateControl
                 }
                 Text("安理课表", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 Text(
-                    "纯客户端直连安理教务 · 手机与平板双端自适应",
+                    "第三方开源课表工具（非官方）· 手机与平板双端自适应",
                     fontSize = 12.sp,
                     color = palette.textMuted,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
                     value = account,
                     onValueChange = { account = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("学号") },
+                    placeholder = { Text("请输入本人学号") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     enabled = !state.busy,
@@ -989,12 +990,20 @@ private fun LoginPage(model: SchoolViewModel, updateController: AppUpdateControl
                     onValueChange = { password = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("教务密码") },
+                    placeholder = { Text("默认一般为身份证后六位") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     enabled = !state.busy,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
+                )
+                Text(
+                    "提示：账号为本人学号，教务初始密码默认一般为身份证后六位（若已修改请填写新密码）。",
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    color = palette.textMuted,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 state.error?.let { Text(it, color = palette.danger, style = MaterialTheme.typography.bodySmall) }
                 Button(
@@ -1029,6 +1038,32 @@ private fun LoginPage(model: SchoolViewModel, updateController: AppUpdateControl
                 }
                 if (state.vaultProblem) {
                     TextButton(onClick = model::logout, enabled = !state.busy) { Text("重置登录") }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.bgElevated,
+                    border = BorderStroke(0.6.dp, palette.borderSubtle),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            "非官方第三方开源客户端说明",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            "• 本软件为个人学习开源工具，非安徽理工大学官方应用。\n" +
+                                "• 零中转服务器：仅凭本人账号在本地直连学校系统，凭据经 Android Keystore 硬件加密存于本机。\n" +
+                                "• 课表、成绩及考场安排最终请以学校官方教务系统为准。",
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            color = palette.textSecondary,
+                        )
+                    }
                 }
             }
         }
@@ -1124,6 +1159,7 @@ private fun WeekTimeline(
                     Modifier.fillMaxSize()
                 }
                 val isWideCols = maxWidth >= 600.dp
+                val dayColWidth = ((maxWidth - 44.dp) / 7f).coerceAtLeast(1.dp)
 
                 Box(scrollModifier) {
                     val labelHeight = with(LocalDensity.current) { 18.sp.toDp() }
@@ -1175,47 +1211,83 @@ private fun WeekTimeline(
                                     drawLine(palette.gridLine, Offset.Zero, Offset(0f, size.height), strokeWidth = 1f)
                                 }
 
-                                preview.courses.filter { it.date == date }.forEach { course ->
+                                layoutDayCourses(preview.courses.filter { it.date == date }).forEach { placed ->
+                                    val course = placed.course
                                     val startFrac = timelineFraction(course.start.toSecondOfDay() / 60 - 480)
                                     val endFrac = timelineFraction(course.end.toSecondOfDay() / 60 - 480)
                                     val token = courseColorFor(course.name, palette.isDark)
                                     val blockH = (totalHeight * (endFrac - startFrac)).coerceAtLeast(24.dp)
                                     val roomLabel = course.rooms.firstOrNull().orEmpty()
-
-                                    Box(
+                                    val isSplit = placed.columnCount > 1
+                                    val positionModifier = if (isSplit) {
+                                        val laneW = dayColWidth / placed.columnCount
+                                        Modifier
+                                            .offset(x = laneW * placed.column, y = origin + totalHeight * startFrac)
+                                            .width(laneW)
+                                    } else {
                                         Modifier
                                             .offset(y = origin + totalHeight * startFrac)
                                             .fillMaxWidth()
+                                    }
+
+                                    Box(
+                                        positionModifier
                                             .height(blockH)
-                                            .padding(horizontal = if (isWideCols) 3.dp else 1.5.dp, vertical = 1.5.dp)
-                                            .clip(RoundedCornerShape(7.dp))
+                                            .padding(
+                                                horizontal = if (isSplit) 0.75.dp else if (isWideCols) 3.dp else 1.5.dp,
+                                                vertical = 1.5.dp,
+                                            )
+                                            .clip(RoundedCornerShape(if (isSplit) 5.dp else 7.dp))
                                             .background(token.bg)
-                                            .border(0.75.dp, token.border, RoundedCornerShape(7.dp))
+                                            .border(0.75.dp, token.border, RoundedCornerShape(if (isSplit) 5.dp else 7.dp))
                                             .combinedClickable(
                                                 onClick = { onCourse(course) },
                                                 onLongClickLabel = "编辑这次上课",
                                                 onLongClick = { onEdit(course) },
                                             )
-                                            .padding(horizontal = if (isWideCols) 5.dp else 3.dp, vertical = 3.dp),
+                                            .padding(
+                                                horizontal = if (isSplit) 2.dp else if (isWideCols) 5.dp else 3.dp,
+                                                vertical = 3.dp,
+                                            ),
                                     ) {
                                         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Top) {
                                             Text(
                                                 course.name,
-                                                fontSize = if (isWideCols) 11.5.sp else 9.8.sp,
-                                                lineHeight = if (isWideCols) 14.sp else 12.sp,
+                                                fontSize = when {
+                                                    isSplit && !isWideCols -> 8.2.sp
+                                                    isSplit -> 10.sp
+                                                    isWideCols -> 11.5.sp
+                                                    else -> 9.8.sp
+                                                },
+                                                lineHeight = when {
+                                                    isSplit && !isWideCols -> 9.8.sp
+                                                    isSplit -> 12.sp
+                                                    isWideCols -> 14.sp
+                                                    else -> 12.sp
+                                                },
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = token.title,
-                                                maxLines = if (isWideCols) 3 else 3,
+                                                maxLines = if (isSplit && !isWideCols) 4 else 3,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
                                             if (roomLabel.isNotBlank()) {
                                                 Text(
                                                     "@$roomLabel",
-                                                    fontSize = if (isWideCols) 10.sp else 8.4.sp,
-                                                    lineHeight = if (isWideCols) 12.sp else 10.5.sp,
+                                                    fontSize = when {
+                                                        isSplit && !isWideCols -> 7.2.sp
+                                                        isSplit -> 8.8.sp
+                                                        isWideCols -> 10.sp
+                                                        else -> 8.4.sp
+                                                    },
+                                                    lineHeight = when {
+                                                        isSplit && !isWideCols -> 8.8.sp
+                                                        isSplit -> 10.5.sp
+                                                        isWideCols -> 12.sp
+                                                        else -> 10.5.sp
+                                                    },
                                                     color = token.meta,
-                                                    maxLines = 2,
+                                                    maxLines = if (isSplit && !isWideCols) 1 else 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.padding(top = 1.5.dp),
                                                 )

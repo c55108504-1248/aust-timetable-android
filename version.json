@@ -1,11 +1,11 @@
 {
-  "versionCode": 23,
-  "versionName": "2.0.3",
+  "versionCode": 24,
+  "versionName": "2.0.4",
   "minSupportedCode": 23,
   "forceUpdate": false,
   "apkSize": "8.25 MB",
-  "changelog": "1. 修复二课「原生扫码」在开启 R8 混淆裁剪后稳定闪退的重大问题\n2. 加固相机帧分析线程生命周期与平板/卓易通相机容错\n3. 新增免服务器多源自动检测更新（支持国内加速直链下载）",
-  "apkUrl": "https://gh-proxy.com/https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.0.3/aust-timetable-v2.0.3.apk",
-  "githubApkUrl": "https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.0.3/aust-timetable-v2.0.3.apk",
+  "changelog": "1. 支持教务课表存在时间冲突/重叠课程时正常同步（如体育保健、重修/补修课与正常课程重叠）\n2. 支持手动新建或调课与现有课表时间重叠并正常保存\n3. 同日重叠课程在课表网格中自动左右并排显示、互不遮挡，无冲突课程保持原样\n4. 登录页补充学号与默认初始密码（身份证后六位）提示及非官方开源免责说明",
+  "apkUrl": "https://gh-proxy.com/https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.0.4/aust-timetable-v2.0.4.apk",
+  "githubApkUrl": "https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.0.4/aust-timetable-v2.0.4.apk",
   "releasePageUrl": "https://github.com/c55108504-1248/aust-timetable-android/releases/latest"
 }

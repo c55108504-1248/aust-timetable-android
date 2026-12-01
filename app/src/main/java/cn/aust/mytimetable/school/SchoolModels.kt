@@ -64,6 +64,7 @@ data class WeekPreview(
 
 object CourseRules {
     fun validate(courses: List<SchoolCourse>, range: DateRange) {
+        val seenKeys = HashSet<String>(courses.size)
         for (course in courses) {
             if (course.date < range.start || course.date > range.end) {
                 throw SchoolFailure("课程日期超出所选学期或周次。")
@@ -76,11 +77,11 @@ object CourseRules {
                 throw SchoolFailure("${course.date}「${course.name}」超出 08:00—22:00，请调整上课时间。")
             if (ChronoUnit.MINUTES.between(course.start, course.end) < 60)
                 throw SchoolFailure("${course.date}「${course.name}」不足一小时，请调整上课时间。")
-        }
-        val ordered = courses.sortedWith(compareBy({ it.date }, { it.start }))
-        ordered.zipWithNext().forEach { (a, b) ->
-            if (a.date == b.date && b.start < a.end) {
-                throw SchoolFailure("${a.date}「${a.name}」${a.start}—${a.end} 与「${b.name}」${b.start}—${b.end} 重叠，请核对上课时间。")
+            // Allow different courses (or custom courses) to overlap in time; only reject exact duplicate
+            // occurrences of the same lesson at the exact same slot so composite primary keys stay unique.
+            val uniqueKey = "${course.lessonId}|${course.date}|${course.start}|${course.end}"
+            if (!seenKeys.add(uniqueKey)) {
+                throw SchoolFailure("${course.date}「${course.name}」${course.start}—${course.end} 存在重复安排，请核对上课时间。")
             }
         }
     }

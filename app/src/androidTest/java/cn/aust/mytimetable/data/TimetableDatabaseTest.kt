@@ -255,16 +255,16 @@ class TimetableDatabaseTest {
         assertEquals(before, store.backup("test-account", 1))
     }
 
-    @Test fun conflictResolutionRollsBackAllChangesOnOverlap() {
+    @Test fun conflictResolutionAllowsOverlappingDifferentCourses() {
         store.save("test-account", download(), 1000)
         store.edit(semester, listOf(course.copy(notes = "备注")), course)
         val replacement = course.copy(date = course.date.plusDays(1))
         val other = course.copy(lessonId = "other", name = "另一门课")
         val review = store.previewSync("test-account", download(listOf(replacement, other)))!!
-        val before = store.backup("test-account", 1)
-        assertThrows(SchoolFailure::class.java) { store.resolveSync("test-account", review, emptySet(), 2000) }
-        assertEquals(before, store.backup("test-account", 1))
-        assertEquals(2, store.resolveSync("test-account", review, review.conflicts.map { it.id }.toSet(), 2000).effectiveCourses.size)
+        val resolved = store.resolveSync("test-account", review, emptySet(), 2000)
+        assertEquals(2, resolved.effectiveCourses.size)
+        assertTrue(resolved.effectiveCourses.any { it.lessonId == "other" })
+        assertTrue(resolved.effectiveCourses.any { it.notes == "备注" })
     }
 
     @Test fun keepingDeletedOccurrenceSuppressesSchoolReplacement() {

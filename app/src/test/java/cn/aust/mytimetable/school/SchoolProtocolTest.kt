@@ -104,11 +104,17 @@ class SchoolProtocolTest {
         }
     }
 
-    @Test fun permitsTouchingIntervalsButRejectsOverlapAndDuplicates() {
+    @Test fun permitsOverlappingDifferentLessonsButRejectsExactDuplicates() {
         CourseRules.validate(listOf(course("09:00", "10:00"), course()), range)
-        assertThrows(SchoolFailure::class.java) {
-            CourseRules.validate(listOf(course(), course("08:59", "10:00")), range)
-        }
+        // Real AUST case: two different lessons overlapping on the same evening
+        CourseRules.validate(
+            listOf(
+                course("19:20", "21:55").copy(lessonId = "pe-3", name = "体育保健（3）"),
+                course("19:20", "21:00").copy(lessonId = "analog-elec", name = "模拟电子技术"),
+            ),
+            range,
+        )
+        // Exact duplicate occurrence of the same lesson at the same time is still rejected
         assertThrows(SchoolFailure::class.java) { CourseRules.validate(listOf(course(), course()), range) }
         assertThrows(SchoolFailure::class.java) {
             CourseRules.validate(listOf(course().copy(date = range.end.plusDays(1))), range)
