@@ -54,6 +54,8 @@ import javax.net.ssl.HttpsURLConnection
 internal data class AppUpdateInfo(
     val versionCode: Int?,
     val versionName: String,
+    val displayVersionName: String = versionName,
+    val isPrerelease: Boolean = false,
     val minSupportedCode: Int = 0,
     val forceUpdate: Boolean = false,
     val changelog: String,
@@ -61,9 +63,12 @@ internal data class AppUpdateInfo(
     val primaryDownloadUrl: String,
     val githubDownloadUrl: String,
     val releasePageUrl: String = AppUpdateChecker.GITHUB_RELEASES_LATEST_PAGE,
+    val rollbackVersionName: String = AppUpdateChecker.STABLE_ROLLBACK_VERSION,
+    val rollbackDownloadUrl: String = AppUpdateChecker.STABLE_ROLLBACK_MIRROR_APK_URL,
+    val rollbackReleasePageUrl: String = AppUpdateChecker.STABLE_ROLLBACK_RELEASE_PAGE,
 ) {
     fun isMandatoryFor(localVersionCode: Int): Boolean =
-        forceUpdate || (minSupportedCode > 0 && localVersionCode < minSupportedCode)
+        !isPrerelease && (forceUpdate || (minSupportedCode > 0 && localVersionCode < minSupportedCode))
 
     fun isNewerThan(localVersionCode: Int, localVersionName: String): Boolean {
         val semCmp = AppUpdateChecker.compareSemVer(versionName, localVersionName)
@@ -86,6 +91,10 @@ internal fun interface UpdateHttpTransport {
 internal object AppUpdateChecker {
     private const val REPO = "c55108504-1248/aust-timetable-android"
     const val GITHUB_RELEASES_LATEST_PAGE = "https://github.com/$REPO/releases/latest"
+    const val STABLE_ROLLBACK_VERSION = "2.0.4"
+    const val STABLE_ROLLBACK_RELEASE_PAGE = "https://github.com/$REPO/releases/tag/v$STABLE_ROLLBACK_VERSION"
+    const val STABLE_ROLLBACK_MIRROR_APK_URL =
+        "https://gh-proxy.com/https://github.com/$REPO/releases/download/v$STABLE_ROLLBACK_VERSION/aust-timetable-v$STABLE_ROLLBACK_VERSION.apk"
     private const val GITHUB_LATEST_API_URL = "https://api.github.com/repos/$REPO/releases/latest"
     private const val RAW_VERSION_URL = "https://raw.githubusercontent.com/$REPO/main/version.json"
     private const val GH_PROXY_PREFIX = "https://gh-proxy.com/"
@@ -176,10 +185,12 @@ internal object AppUpdateChecker {
     fun parseVersionManifest(body: String): AppUpdateInfo {
         val obj = JsonParser.parseString(body).asJsonObject
         val rawName = obj.optString("versionName")
+        val displayName = rawName.trim().removePrefix("v").removePrefix("V").trim()
         val normalizedName = normalizeVersion(rawName)
         require(normalizedName.isNotBlank() && parseSemVer(normalizedName).isNotEmpty()) { "Invalid versionName" }
 
         val versionCode = obj.optInt("versionCode")
+        val isPrerelease = obj.optBool("prerelease", false) || isPrereleaseTag(displayName)
         val minSupportedCode = obj.optInt("minSupportedCode") ?: 0
         val forceUpdate = obj.optBool("forceUpdate", false)
         val apkSize = obj.optString("apkSize")
@@ -194,10 +205,15 @@ internal object AppUpdateChecker {
             } else {
                 releasePage
             }
+        val rollbackVersion = obj.optString("rollbackVersionName").ifBlank { STABLE_ROLLBACK_VERSION }
+        val rollbackApk = obj.optHttpsUrl("rollbackApkUrl") ?: STABLE_ROLLBACK_MIRROR_APK_URL
+        val rollbackPage = obj.optHttpsUrl("rollbackReleasePageUrl") ?: STABLE_ROLLBACK_RELEASE_PAGE
 
         return AppUpdateInfo(
             versionCode = versionCode,
             versionName = normalizedName,
+            displayVersionName = displayName.ifBlank { normalizedName },
+            isPrerelease = isPrerelease,
             minSupportedCode = minSupportedCode,
             forceUpdate = forceUpdate,
             changelog = changelog,
@@ -205,6 +221,9 @@ internal object AppUpdateChecker {
             primaryDownloadUrl = primaryApk,
             githubDownloadUrl = githubApk,
             releasePageUrl = releasePage,
+            rollbackVersionName = rollbackVersion,
+            rollbackDownloadUrl = rollbackApk,
+            rollbackReleasePageUrl = rollbackPage,
         )
     }
 
@@ -254,6 +273,11 @@ internal object AppUpdateChecker {
             githubDownloadUrl = githubDownload,
             releasePageUrl = htmlUrl,
         )
+    }
+
+    fun isPrereleaseTag(rawVersionName: String): Boolean {
+        val lower = rawVersionName.lowercase(Locale.ROOT)
+        return lower.contains("-beta") || lower.contains("-rc") || lower.contains("-alpha")
     }
 
     fun normalizeVersion(raw: String): String =
@@ -312,6 +336,11 @@ internal object AppUpdateChecker {
         code to name
     }.getOrElse { 23 to "2.0.3" }
 
+    fun localDisplayVersion(context: Context): String = runCatching {
+        val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
+        (pkg.versionName ?: "2.0.3").trim().removePrefix("v").removePrefix("V").removeSuffix("-debug").ifBlank { "2.0.3" }
+    }.getOrElse { "2.0.3" }
+
     fun openHttpsUrl(context: Context, url: String): Boolean {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         if (uri.scheme?.lowercase(Locale.ROOT) != "https") return false
@@ -359,8 +388,10 @@ internal object AppUpdateChecker {
 internal class AppUpdateController(
     val localVersionCode: Int,
     val localVersionName: String,
+    val localDisplayVersionName: String,
     private val context: Context,
 ) {
+    val isLocalPrerelease: Boolean = AppUpdateChecker.isPrereleaseTag(localDisplayVersionName)
     private val prefs = context.getSharedPreferences("app_update", Context.MODE_PRIVATE)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -393,14 +424,14 @@ internal class AppUpdateController(
                         availableUpdate = info
                         val ignored = prefs.getString("ignored_version", null)
                         val mandatory = info.isMandatoryFor(localVersionCode)
-                        if (manual || mandatory || ignored != info.versionName) {
+                        if (manual || mandatory || ignored != info.displayVersionName) {
                             dialogUpdate = info
                         }
                     }
                     is UpdateCheckOutcome.UpToDate -> {
                         availableUpdate = null
                         if (manual) {
-                            feedbackMessage = "当前已是最新版本（v${outcome.currentVersionName}）。"
+                            feedbackMessage = "当前已是最新版本（v$localDisplayVersionName）。"
                         }
                     }
                     is UpdateCheckOutcome.Failed -> {
@@ -438,7 +469,8 @@ internal fun rememberAppUpdateController(): AppUpdateController {
     val context = LocalContext.current
     val controller = remember(context) {
         val (code, name) = AppUpdateChecker.localVersion(context.applicationContext)
-        AppUpdateController(code, name, context.applicationContext)
+        val displayName = AppUpdateChecker.localDisplayVersion(context.applicationContext)
+        AppUpdateController(code, name, displayName, context.applicationContext)
     }
     LaunchedEffect(Unit) {
         if (!AppUpdateChecker.autoCheckedThisProcess) {
@@ -457,13 +489,13 @@ internal fun AppUpdateOverlays(controller: AppUpdateController) {
         val mandatory = info.isMandatoryFor(controller.localVersionCode)
         Dialog(onDismissRequest = { if (!mandatory) controller.dismissForNow() }) {
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = palette.bgSurface,
-                border = BorderStroke(0.8.dp, palette.borderSubtle),
+                shape = RoundedCornerShape(if (palette.isClassic) 22.dp else 28.dp),
+                color = palette.surfaceContainerHigh,
+                border = if (palette.isClassic) BorderStroke(0.8.dp, palette.outlineVariant) else null,
                 modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(22.dp),
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
@@ -472,40 +504,65 @@ internal fun AppUpdateOverlays(controller: AppUpdateController) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "发现新版本 v${info.versionName}",
-                                fontSize = 18.sp,
+                                if (info.isPrerelease) {
+                                    "发现测试版本 v${info.displayVersionName}"
+                                } else {
+                                    "发现新版本 v${info.displayVersionName}"
+                                },
+                                fontSize = 19.sp,
                                 fontWeight = FontWeight.Bold,
+                                style = TabularNumberStyle,
                                 color = palette.textPrimary,
                             )
                             Text(
-                                "当前 v${controller.localVersionName} · 直接覆盖安装不丢课表与登录态",
-                                fontSize = 11.sp,
-                                color = palette.textMuted,
+                                "当前 v${controller.localDisplayVersionName} · 直接覆盖安装不丢课表与登录态",
+                                fontSize = 11.5.sp,
+                                style = TabularNumberStyle,
+                                color = palette.textSecondary,
                                 modifier = Modifier.padding(top = 2.dp),
                             )
                         }
                         val badgeLabel = when {
                             mandatory -> "重要修复"
+                            info.isPrerelease && info.apkSizeText.isNotBlank() -> info.apkSizeText
+                            info.isPrerelease -> "测试版"
                             info.apkSizeText.isNotBlank() -> info.apkSizeText
                             else -> "新版"
                         }
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (mandatory) palette.dangerSoft else palette.accentSoft,
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = if (mandatory || info.isPrerelease) palette.urgentBg else palette.primaryContainer,
                         ) {
                             Text(
                                 badgeLabel,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (mandatory) palette.danger else palette.accent,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = TabularNumberStyle,
+                                color = if (mandatory || info.isPrerelease) palette.urgentText else palette.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+
+                    if (info.isPrerelease) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = palette.primaryContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "公测提示：此版本为抢先测试版，非强制升级，可自由选择体验或暂不安装；安装后也可在设置内切回经典风格或导出备份回退至 v${info.rollbackVersionName} 稳定版。",
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                color = palette.onPrimaryContainer,
+                                modifier = Modifier.padding(12.dp),
                             )
                         }
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = palette.bgElevated,
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -519,7 +576,7 @@ internal fun AppUpdateOverlays(controller: AppUpdateController) {
                                 "更新内容",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = palette.textSecondary,
+                                color = palette.primary,
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
@@ -533,13 +590,15 @@ internal fun AppUpdateOverlays(controller: AppUpdateController) {
 
                     Button(
                         onClick = { controller.openUrl(info.primaryDownloadUrl) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primary,
+                            contentColor = palette.onPrimary,
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                     ) {
                         Text(
-                            "高速下载更新（国内加速直链）",
-                            color = Color.White,
+                            if (info.isPrerelease) "下载体验测试版（国内加速直链）" else "高速下载更新（国内加速直链）",
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                         )
@@ -547,7 +606,7 @@ internal fun AppUpdateOverlays(controller: AppUpdateController) {
 
                     OutlinedButton(
                         onClick = { controller.openUrl(info.releasePageUrl) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = androidx.compose.foundation.shape.CircleShape,
                         modifier = Modifier.fillMaxWidth().height(42.dp),
                     ) {
                         Text("备用：前往 GitHub 发布页下载", fontSize = 13.sp)
@@ -558,12 +617,24 @@ internal fun AppUpdateOverlays(controller: AppUpdateController) {
                         horizontalArrangement = Arrangement.End,
                     ) {
                         if (!mandatory) {
-                            TextButton(onClick = { controller.ignoreThisVersion(info.versionName) }) {
-                                Text("忽略此版本", fontSize = 12.sp, color = palette.textMuted)
+                            TextButton(onClick = { controller.ignoreThisVersion(info.displayVersionName) }) {
+                                Text(
+                                    if (info.isPrerelease) "忽略此测试版" else "忽略此版本",
+                                    fontSize = 12.sp,
+                                    color = palette.textMuted,
+                                )
                             }
                         }
                         TextButton(onClick = { controller.dismissForNow() }) {
-                            Text(if (mandatory) "稍后处理" else "稍后提醒", fontSize = 12.sp, color = palette.textSecondary)
+                            Text(
+                                when {
+                                    mandatory -> "稍后处理"
+                                    info.isPrerelease -> "暂不安装"
+                                    else -> "稍后提醒"
+                                },
+                                fontSize = 12.sp,
+                                color = palette.textSecondary,
+                            )
                         }
                     }
                 }
@@ -574,18 +645,26 @@ internal fun AppUpdateOverlays(controller: AppUpdateController) {
     controller.feedbackMessage?.let { msg ->
         AlertDialog(
             onDismissRequest = controller::clearFeedback,
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("检查更新") },
-            text = { Text(msg) },
+            shape = RoundedCornerShape(if (palette.isClassic) 22.dp else 28.dp),
+            containerColor = palette.surfaceContainerHigh,
+            title = { Text("检查更新", fontWeight = FontWeight.SemiBold) },
+            text = { Text(msg, color = palette.textSecondary) },
             confirmButton = {
-                TextButton(onClick = controller::clearFeedback) { Text("确认") }
+                Button(
+                    onClick = controller::clearFeedback,
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.primary,
+                        contentColor = palette.onPrimary,
+                    ),
+                ) { Text("确认") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     controller.clearFeedback()
                     controller.openUrl(AppUpdateChecker.GITHUB_RELEASES_LATEST_PAGE)
                 }) {
-                    Text("打开 GitHub 发布页")
+                    Text("打开 GitHub 发布页", color = palette.primary)
                 }
             },
         )

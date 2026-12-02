@@ -13,32 +13,60 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import kotlin.math.abs
+
+internal const val UI_STYLE_M3 = "m3"
+internal const val UI_STYLE_CLASSIC = "classic"
+
+internal val TabularNumberStyle = TextStyle(fontFeatureSettings = "tnum")
 
 data class AppPalette(
     val isDark: Boolean,
-    val bgPage: Color,
-    val bgSurface: Color,
-    val bgElevated: Color,
-    val borderSubtle: Color,
-    val gridLine: Color,
+    val isClassic: Boolean,
+    val background: Color,
+    val surface: Color,
+    val surfaceContainerLow: Color,
+    val surfaceContainer: Color,
+    val surfaceContainerHigh: Color,
+    val primary: Color,
+    val onPrimary: Color,
+    val primaryContainer: Color,
+    val onPrimaryContainer: Color,
+    val secondaryContainer: Color,
+    val onSecondaryContainer: Color,
     val textPrimary: Color,
     val textSecondary: Color,
     val textMuted: Color,
-    val accent: Color,
-    val accentSoft: Color,
-    val todayBg: Color,
-    val todayText: Color,
-    val danger: Color,
-    val dangerSoft: Color,
-    val nowLine: Color,
+    val outlineVariant: Color,
+    val gridLine: Color,
+    val nowPointer: Color,
     val freeBg: Color,
     val freeText: Color,
-    val occupiedBg: Color,
-    val occupiedText: Color,
-    val passBg: Color,
-    val passText: Color,
-)
+    val urgentBg: Color,
+    val urgentText: Color,
+    val danger: Color,
+) {
+    // Backward-compatible aliases so shared UI components transition cleanly without logic duplication
+    val bgPage: Color get() = background
+    val bgSurface: Color get() = surface
+    val bgElevated: Color get() = surfaceContainerLow
+    val borderSubtle: Color get() = outlineVariant
+    val accent: Color get() = primary
+    val accentSoft: Color get() = primaryContainer
+    val todayBg: Color get() = primary
+    val todayText: Color get() = onPrimary
+    val dangerSoft: Color get() = urgentBg
+    val nowLine: Color get() = nowPointer
+    val occupiedBg: Color get() = if (isClassic) {
+        if (isDark) Color(0xFF334155) else Color(0xFF3B82F6)
+    } else {
+        surfaceContainerHigh
+    }
+    val occupiedText: Color get() = if (isClassic) Color.White else textMuted
+    val passBg: Color get() = freeBg
+    val passText: Color get() = freeText
+}
 
 data class CourseColorToken(
     val bg: Color,
@@ -47,57 +75,145 @@ data class CourseColorToken(
     val meta: Color,
 )
 
-private val LightPalette = AppPalette(
+private val M3LightPalette = AppPalette(
     isDark = false,
-    bgPage = Color(0xFFF5F7FA),
-    bgSurface = Color(0xFFFFFFFF),
-    bgElevated = Color(0xFFEDF2F9),
-    borderSubtle = Color(0xFFE2E8F0),
-    gridLine = Color(0xFFEAEFF5),
+    isClassic = false,
+    background = Color(0xFFF7F9FE),
+    surface = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF1F4FB),
+    surfaceContainer = Color(0xFFEAEFF8),
+    surfaceContainerHigh = Color(0xFFE4EAF5),
+    primary = Color(0xFF0B57D0),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFD3E3FD),
+    onPrimaryContainer = Color(0xFF041E49),
+    secondaryContainer = Color(0xFFDCE4F3),
+    onSecondaryContainer = Color(0xFF121C2B),
+    textPrimary = Color(0xFF1A1C20),
+    textSecondary = Color(0xFF44474F),
+    textMuted = Color(0xFF747781),
+    outlineVariant = Color(0xFFC4C6D0),
+    gridLine = Color(0xFFE4E8F2),
+    nowPointer = Color(0xFFD93025),
+    freeBg = Color(0xFFC4EED0),
+    freeText = Color(0xFF072711),
+    urgentBg = Color(0xFFFFDAD6),
+    urgentText = Color(0xFF410002),
+    danger = Color(0xFFBA1A1A),
+)
+
+private val M3DarkPalette = AppPalette(
+    isDark = true,
+    isClassic = false,
+    background = Color(0xFF0F131A),
+    surface = Color(0xFF171C26),
+    surfaceContainerLow = Color(0xFF1B202B),
+    surfaceContainer = Color(0xFF202633),
+    surfaceContainerHigh = Color(0xFF2A3140),
+    primary = Color(0xFFA8C7FA),
+    onPrimary = Color(0xFF062E6F),
+    primaryContainer = Color(0xFF0842A0),
+    onPrimaryContainer = Color(0xFFD3E3FD),
+    secondaryContainer = Color(0xFF333C4D),
+    onSecondaryContainer = Color(0xFFDCE4F3),
+    textPrimary = Color(0xFFE3E6EE),
+    textSecondary = Color(0xFFC4C6D0),
+    textMuted = Color(0xFF8E9099),
+    outlineVariant = Color(0xFF44474F),
+    gridLine = Color(0xFF252C3A),
+    nowPointer = Color(0xFFF28B82),
+    freeBg = Color(0xFF0F5223),
+    freeText = Color(0xFFC4EED0),
+    urgentBg = Color(0xFF93000A),
+    urgentText = Color(0xFFFFDAD6),
+    danger = Color(0xFFFFB4AB),
+)
+
+private val ClassicLightPalette = AppPalette(
+    isDark = false,
+    isClassic = true,
+    background = Color(0xFFF5F7FA),
+    surface = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFEDF2F9),
+    surfaceContainer = Color(0xFFEAEFF5),
+    surfaceContainerHigh = Color(0xFFE2E8F0),
+    primary = Color(0xFF1A63EB),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFEBF2FF),
+    onPrimaryContainer = Color(0xFF1E3A8A),
+    secondaryContainer = Color(0xFFE6E8EB),
+    onSecondaryContainer = Color(0xFF0F172A),
     textPrimary = Color(0xFF0F172A),
     textSecondary = Color(0xFF475569),
     textMuted = Color(0xFF94A3B8),
-    accent = Color(0xFF1A63EB),
-    accentSoft = Color(0xFFEBF2FF),
-    todayBg = Color(0xFF1A63EB),
-    todayText = Color(0xFFFFFFFF),
-    danger = Color(0xFFDC2626),
-    dangerSoft = Color(0xFFFEE2E2),
-    nowLine = Color(0xFFEF4444),
+    outlineVariant = Color(0xFFE2E8F0),
+    gridLine = Color(0xFFEAEFF5),
+    nowPointer = Color(0xFFEF4444),
     freeBg = Color(0xFFD1FAE5),
     freeText = Color(0xFF047857),
-    occupiedBg = Color(0xFF3B82F6),
-    occupiedText = Color(0xFFFFFFFF),
-    passBg = Color(0xFFECFDF5),
-    passText = Color(0xFF059669),
+    urgentBg = Color(0xFFFEE2E2),
+    urgentText = Color(0xFFDC2626),
+    danger = Color(0xFFDC2626),
 )
 
-private val DarkPalette = AppPalette(
+private val ClassicDarkPalette = AppPalette(
     isDark = true,
-    bgPage = Color(0xFF0B1018),
-    bgSurface = Color(0xFF131A26),
-    bgElevated = Color(0xFF1C2636),
-    borderSubtle = Color(0xFF263246),
-    gridLine = Color(0xFF1D2738),
+    isClassic = true,
+    background = Color(0xFF0B1018),
+    surface = Color(0xFF131A26),
+    surfaceContainerLow = Color(0xFF1C2636),
+    surfaceContainer = Color(0xFF1D2738),
+    surfaceContainerHigh = Color(0xFF263246),
+    primary = Color(0xFF4F8CFF),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF1A2B4C),
+    onPrimaryContainer = Color(0xFFBFDBFE),
+    secondaryContainer = Color(0xFF2B2F34),
+    onSecondaryContainer = Color(0xFFF1F5F9),
     textPrimary = Color(0xFFF1F5F9),
     textSecondary = Color(0xFFCBD5E1),
     textMuted = Color(0xFF64748B),
-    accent = Color(0xFF4F8CFF),
-    accentSoft = Color(0xFF1A2B4C),
-    todayBg = Color(0xFF3B82F6),
-    todayText = Color(0xFFFFFFFF),
-    danger = Color(0xFFF87171),
-    dangerSoft = Color(0xFF3B1820),
-    nowLine = Color(0xFFFB7185),
+    outlineVariant = Color(0xFF263246),
+    gridLine = Color(0xFF1D2738),
+    nowPointer = Color(0xFFFB7185),
     freeBg = Color(0xFF0F2E23),
     freeText = Color(0xFF6EE7B7),
-    occupiedBg = Color(0xFF334155),
-    occupiedText = Color(0xFFFFFFFF),
-    passBg = Color(0xFF0F2E23),
-    passText = Color(0xFF34D399),
+    urgentBg = Color(0xFF3B1820),
+    urgentText = Color(0xFFF87171),
+    danger = Color(0xFFF87171),
 )
 
-private val LightCourseColors = listOf(
+private fun m3TonalToken(bg: Color, title: Color, metaAlpha: Float): CourseColorToken =
+    CourseColorToken(
+        bg = bg,
+        border = Color.Transparent,
+        title = title,
+        meta = title.copy(alpha = metaAlpha),
+    )
+
+private val M3LightCourseColors = listOf(
+    m3TonalToken(Color(0xFFD3E3FD), Color(0xFF041E49), 0.82f), // 学术蓝
+    m3TonalToken(Color(0xFFC4EED0), Color(0xFF072711), 0.82f), // 薄荷绿
+    m3TonalToken(Color(0xFFC2E7FF), Color(0xFF001D35), 0.82f), // 天空青
+    m3TonalToken(Color(0xFFEADDFF), Color(0xFF21005D), 0.82f), // 薰衣紫
+    m3TonalToken(Color(0xFFFFD8E4), Color(0xFF31111D), 0.82f), // 樱桃粉
+    m3TonalToken(Color(0xFFFFE0B2), Color(0xFF2B1700), 0.82f), // 暖杏橙
+    m3TonalToken(Color(0xFFFDE293), Color(0xFF261A00), 0.82f), // 琥珀黄
+    m3TonalToken(Color(0xFFDCE4EF), Color(0xFF18222F), 0.82f), // 青石灰
+)
+
+private val M3DarkCourseColors = listOf(
+    m3TonalToken(Color(0xFF173A73), Color(0xFFD3E3FD), 0.86f), // 学术蓝
+    m3TonalToken(Color(0xFF134423), Color(0xFFC4EED0), 0.86f), // 薄荷绿
+    m3TonalToken(Color(0xFF103E5E), Color(0xFFC2E7FF), 0.86f), // 天空青
+    m3TonalToken(Color(0xFF3B2866), Color(0xFFEADDFF), 0.86f), // 薰衣紫
+    m3TonalToken(Color(0xFF5C2235), Color(0xFFFFD8E4), 0.86f), // 樱桃粉
+    m3TonalToken(Color(0xFF57330A), Color(0xFFFFE0B2), 0.86f), // 暖杏橙
+    m3TonalToken(Color(0xFF4D3A08), Color(0xFFFDE293), 0.86f), // 琥珀黄
+    m3TonalToken(Color(0xFF2B3544), Color(0xFFDCE4EF), 0.86f), // 青石灰
+)
+
+private val ClassicLightCourseColors = listOf(
     CourseColorToken(Color(0xFFEBF3FF), Color(0xFF93C5FD), Color(0xFF1E3A8A), Color(0xFF3B5998)),
     CourseColorToken(Color(0xFFECFDF5), Color(0xFF6EE7B7), Color(0xFF065F46), Color(0xFF047857)),
     CourseColorToken(Color(0xFFFFF7ED), Color(0xFFFDBA74), Color(0xFF9A3412), Color(0xFFC2410C)),
@@ -108,7 +224,7 @@ private val LightCourseColors = listOf(
     CourseColorToken(Color(0xFFF1F5F9), Color(0xFFCBD5E1), Color(0xFF1E293B), Color(0xFF475569)),
 )
 
-private val DarkCourseColors = listOf(
+private val ClassicDarkCourseColors = listOf(
     CourseColorToken(Color(0xFF172540), Color(0xFF2D4B82), Color(0xFFBFDBFE), Color(0xFF93C5FD)),
     CourseColorToken(Color(0xFF112D24), Color(0xFF1E5A46), Color(0xFFA7F3D0), Color(0xFF6EE7B7)),
     CourseColorToken(Color(0xFF331E12), Color(0xFF6E3E1E), Color(0xFFFED7AA), Color(0xFFFDBA74)),
@@ -119,22 +235,38 @@ private val DarkCourseColors = listOf(
     CourseColorToken(Color(0xFF1E2736), Color(0xFF3A4A63), Color(0xFFE2E8F0), Color(0xFF94A3B8)),
 )
 
-val LocalAppPalette = staticCompositionLocalOf { LightPalette }
+val LocalAppPalette = staticCompositionLocalOf { M3LightPalette }
 
-fun courseColorFor(courseName: String, isDark: Boolean): CourseColorToken {
+internal fun resolveAppPalette(isDark: Boolean, uiStyle: String = UI_STYLE_M3): AppPalette = when {
+    uiStyle == UI_STYLE_CLASSIC && isDark -> ClassicDarkPalette
+    uiStyle == UI_STYLE_CLASSIC -> ClassicLightPalette
+    isDark -> M3DarkPalette
+    else -> M3LightPalette
+}
+
+fun courseColorFor(courseName: String, isDark: Boolean, uiStyle: String = UI_STYLE_M3): CourseColorToken {
     var hash = 0
     for (ch in courseName) {
         hash = ((hash shl 5) - hash) + ch.code
     }
-    val list = if (isDark) DarkCourseColors else LightCourseColors
+    val list = when {
+        uiStyle == UI_STYLE_CLASSIC && isDark -> ClassicDarkCourseColors
+        uiStyle == UI_STYLE_CLASSIC -> ClassicLightCourseColors
+        isDark -> M3DarkCourseColors
+        else -> M3LightCourseColors
+    }
     val idx = abs(hash) % list.size
     return list[idx]
 }
 
 @Composable
-internal fun TimetableTheme(mode: String = "system", content: @Composable () -> Unit) {
+internal fun TimetableTheme(
+    mode: String = "system",
+    uiStyle: String = UI_STYLE_M3,
+    content: @Composable () -> Unit,
+) {
     val dark = mode == "dark" || (mode == "system" && isSystemInDarkTheme())
-    val palette = if (dark) DarkPalette else LightPalette
+    val palette = resolveAppPalette(isDark = dark, uiStyle = uiStyle)
     val activity = LocalActivity.current as? ComponentActivity
     SideEffect {
         activity?.enableEdgeToEdge(
@@ -152,33 +284,59 @@ internal fun TimetableTheme(mode: String = "system", content: @Composable () -> 
     }
     val colorScheme = if (dark) {
         darkColorScheme(
-            primary = palette.accent,
-            onPrimary = Color.White,
-            primaryContainer = palette.accentSoft,
-            onPrimaryContainer = Color(0xFFBFDBFE),
-            background = palette.bgPage,
+            primary = palette.primary,
+            onPrimary = palette.onPrimary,
+            primaryContainer = palette.primaryContainer,
+            onPrimaryContainer = palette.onPrimaryContainer,
+            secondary = palette.primary,
+            onSecondary = palette.onPrimary,
+            secondaryContainer = palette.secondaryContainer,
+            onSecondaryContainer = palette.onSecondaryContainer,
+            background = palette.background,
             onBackground = palette.textPrimary,
-            surface = palette.bgSurface,
+            surface = palette.surface,
             onSurface = palette.textPrimary,
-            surfaceVariant = palette.bgElevated,
+            surfaceVariant = palette.surfaceContainerLow,
             onSurfaceVariant = palette.textSecondary,
-            outline = palette.borderSubtle,
+            surfaceContainerLowest = palette.surface,
+            surfaceContainerLow = palette.surfaceContainerLow,
+            surfaceContainer = palette.surfaceContainer,
+            surfaceContainerHigh = palette.surfaceContainerHigh,
+            surfaceContainerHighest = palette.surfaceContainerHigh,
+            outline = palette.outlineVariant,
+            outlineVariant = palette.outlineVariant,
             error = palette.danger,
+            onError = palette.urgentText,
+            errorContainer = palette.urgentBg,
+            onErrorContainer = palette.urgentText,
         )
     } else {
         lightColorScheme(
-            primary = palette.accent,
-            onPrimary = Color.White,
-            primaryContainer = palette.accentSoft,
-            onPrimaryContainer = Color(0xFF1E3A8A),
-            background = palette.bgPage,
+            primary = palette.primary,
+            onPrimary = palette.onPrimary,
+            primaryContainer = palette.primaryContainer,
+            onPrimaryContainer = palette.onPrimaryContainer,
+            secondary = palette.primary,
+            onSecondary = palette.onPrimary,
+            secondaryContainer = palette.secondaryContainer,
+            onSecondaryContainer = palette.onSecondaryContainer,
+            background = palette.background,
             onBackground = palette.textPrimary,
-            surface = palette.bgSurface,
+            surface = palette.surface,
             onSurface = palette.textPrimary,
-            surfaceVariant = palette.bgElevated,
+            surfaceVariant = palette.surfaceContainerLow,
             onSurfaceVariant = palette.textSecondary,
-            outline = palette.borderSubtle,
+            surfaceContainerLowest = palette.surface,
+            surfaceContainerLow = palette.surfaceContainerLow,
+            surfaceContainer = palette.surfaceContainer,
+            surfaceContainerHigh = palette.surfaceContainerHigh,
+            surfaceContainerHighest = palette.surfaceContainerHigh,
+            outline = palette.outlineVariant,
+            outlineVariant = palette.outlineVariant,
             error = palette.danger,
+            onError = Color.White,
+            errorContainer = palette.urgentBg,
+            onErrorContainer = palette.urgentText,
         )
     }
     CompositionLocalProvider(LocalAppPalette provides palette) {

@@ -15,13 +15,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,9 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.aust.mytimetable.school.ExamTaskItem
@@ -49,60 +52,58 @@ internal fun ExamsTab(
     semesterLabel: String,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    bottomClearance: Dp = 0.dp,
 ) {
     val palette = LocalAppPalette.current
     val today = remember { LocalDate.now(ZoneId.of("Asia/Shanghai")) }
 
-    Column(modifier.fillMaxSize().background(palette.bgPage)) {
+    Column(modifier.fillMaxSize().background(palette.background)) {
         // Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(palette.bgSurface)
+                .background(palette.surface)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("考试安排", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Text("考试安排", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 Text(
                     semesterLabel.ifBlank { "当前学期考场与时间安排" },
-                    fontSize = 11.sp,
-                    color = palette.textMuted,
+                    fontSize = 11.5.sp,
+                    style = TabularNumberStyle,
+                    color = palette.textSecondary,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            Surface(
-                onClick = { if (!loading) onRefresh() },
-                shape = RoundedCornerShape(9.dp),
-                color = palette.accentSoft,
-            ) {
-                Text(
-                    if (loading) "刷新中…" else "刷新",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = palette.accent,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
+            M3TonalPillButton(
+                label = if (loading) "刷新中…" else "刷新",
+                leadingIcon = AppIcons.Refresh,
+                enabled = !loading,
+                onClick = onRefresh,
+            )
         }
-        HorizontalDivider(thickness = 0.5.dp, color = palette.borderSubtle)
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = palette.outlineVariant.copy(alpha = if (palette.isClassic) 1f else 0.45f),
+        )
 
         if (!error.isNullOrBlank()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(palette.dangerSoft)
+                    .background(palette.urgentBg)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(error, color = palette.danger, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text(error, color = palette.urgentText, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 Text(
                     "重试",
-                    color = palette.accent,
+                    color = palette.primary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable(enabled = !loading) { onRefresh() }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
@@ -113,7 +114,7 @@ internal fun ExamsTab(
             loading && !loaded -> {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(modifier = Modifier.size(34.dp), color = palette.accent, strokeWidth = 3.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(34.dp), color = palette.primary, strokeWidth = 3.dp)
                         Spacer(Modifier.height(10.dp))
                         Text("正在查询考试安排…", fontSize = 13.sp, color = palette.textSecondary)
                     }
@@ -133,10 +134,13 @@ internal fun ExamsTab(
                         Spacer(Modifier.height(14.dp))
                         Button(
                             onClick = onRefresh,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primary,
+                                contentColor = palette.onPrimary,
+                            ),
                         ) {
-                            Text("刷新考试安排", color = Color.White)
+                            Text("刷新考试安排", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -147,7 +151,12 @@ internal fun ExamsTab(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         LazyColumn(
                             modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                top = 12.dp,
+                                end = 16.dp,
+                                bottom = 12.dp + bottomClearance,
+                            ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             if (useTwoColumns) {
@@ -183,6 +192,9 @@ private fun ExamCard(task: ExamTaskItem, today: LocalDate, modifier: Modifier = 
     }
     val diffDays = parsedDate?.let { ChronoUnit.DAYS.between(today, it) }
     val ended = task.finished || (diffDays != null && diffDays < 0)
+    val isToday = !ended && diffDays == 0L
+    val isImminent = !ended && diffDays != null && diffDays in 1L..2L
+
     val badgeText = when {
         task.finished -> "已结束"
         diffDays == null -> "待考"
@@ -191,37 +203,70 @@ private fun ExamCard(task: ExamTaskItem, today: LocalDate, modifier: Modifier = 
         else -> "还有 $diffDays 天"
     }
 
+    val cardColor = when {
+        palette.isClassic -> palette.surface
+        isToday -> palette.urgentBg
+        isImminent -> palette.primaryContainer
+        ended -> palette.surfaceContainerLow
+        else -> palette.surface
+    }
+    val primaryTextColor = when {
+        palette.isClassic -> palette.textPrimary
+        isToday -> palette.urgentText
+        isImminent -> palette.onPrimaryContainer
+        else -> palette.textPrimary
+    }
+    val secondaryTextColor = when {
+        palette.isClassic -> palette.textSecondary
+        isToday -> palette.urgentText.copy(alpha = 0.85f)
+        isImminent -> palette.onPrimaryContainer.copy(alpha = 0.85f)
+        else -> palette.textSecondary
+    }
+    val badgeBg = when {
+        ended -> palette.surfaceContainerHigh
+        isToday -> palette.danger
+        isImminent -> palette.primary
+        else -> palette.secondaryContainer
+    }
+    val badgeFg = when {
+        ended -> palette.textMuted
+        isToday -> if (palette.isDark) palette.surface else androidx.compose.ui.graphics.Color.White
+        isImminent -> palette.onPrimary
+        else -> palette.onSecondaryContainer
+    }
+
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = palette.bgSurface,
-        border = BorderStroke(0.6.dp, palette.borderSubtle),
-        modifier = modifier.alpha(if (ended) 0.68f else 1f),
+        shape = RoundedCornerShape(if (palette.isClassic) 14.dp else 20.dp),
+        color = cardColor,
+        border = if (palette.isClassic) BorderStroke(0.6.dp, palette.outlineVariant) else null,
+        modifier = modifier.alpha(if (ended) 0.6f else 1f),
     ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     task.courseName,
-                    fontSize = 15.sp,
+                    fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary,
+                    color = primaryTextColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    modifier = Modifier.weight(1f).padding(end = 10.dp),
                 )
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (ended) palette.bgElevated else palette.accentSoft,
+                    shape = CircleShape,
+                    color = badgeBg,
                 ) {
                     Text(
                         badgeText,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (ended) palette.textMuted else palette.accent,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = TabularNumberStyle,
+                        color = badgeFg,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             val timeRange = buildString {
                 append(task.date.ifBlank { "待定" })
                 if (task.timeStart.isNotBlank()) {
@@ -229,16 +274,40 @@ private fun ExamCard(task: ExamTaskItem, today: LocalDate, modifier: Modifier = 
                     if (task.timeEnd.isNotBlank()) append("—${task.timeEnd}")
                 }
             }
-            Text("时间：$timeRange", fontSize = 13.sp, color = palette.textSecondary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = AppIcons.Schedule,
+                    contentDescription = "时间",
+                    tint = secondaryTextColor,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = timeRange,
+                    fontSize = 13.sp,
+                    style = TabularNumberStyle,
+                    color = secondaryTextColor,
+                )
+            }
             Spacer(Modifier.height(5.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = AppIcons.LocationOn,
+                    contentDescription = "考场",
+                    tint = primaryTextColor,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    "考场：${task.placeName}",
+                    task.placeName.ifBlank { "待定" },
                     fontSize = 13.sp,
-                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Medium,
+                    color = primaryTextColor,
                     modifier = Modifier.weight(1f),
                 )
-                Text(task.examTypeName, fontSize = 11.sp, color = palette.textMuted)
+                if (task.examTypeName.isNotBlank()) {
+                    Text(task.examTypeName, fontSize = 11.sp, color = secondaryTextColor)
+                }
             }
         }
     }

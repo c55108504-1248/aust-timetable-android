@@ -1,11 +1,15 @@
 {
-  "versionCode": 24,
-  "versionName": "2.0.4",
+  "versionCode": 25,
+  "versionName": "2.1.0-beta.1",
+  "prerelease": true,
   "minSupportedCode": 23,
   "forceUpdate": false,
-  "apkSize": "8.25 MB",
-  "changelog": "1. 支持教务课表存在时间冲突/重叠课程时正常同步（如体育保健、重修/补修课与正常课程重叠）\n2. 支持手动新建或调课与现有课表时间重叠并正常保存\n3. 同日重叠课程在课表网格中自动左右并排显示、互不遮挡，无冲突课程保持原样\n4. 登录页补充学号与默认初始密码（身份证后六位）提示及非官方开源免责说明",
-  "apkUrl": "https://gh-proxy.com/https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.0.4/aust-timetable-v2.0.4.apk",
-  "githubApkUrl": "https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.0.4/aust-timetable-v2.0.4.apk",
-  "releasePageUrl": "https://github.com/c55108504-1248/aust-timetable-android/releases/latest"
+  "apkSize": "测试版 · 8.37 MB",
+  "changelog": "【测试版提示】本版本为 Material Design 3 界面重构公测版（v2.1.0-beta.1），尚未经过大规模机型测试。您可以自由选择是否下载体验；如暂不升级，请点击下方「忽略此版本」或「稍后提醒」继续使用 v2.0.4 稳定版。\n【双通道回退保障】安装后：① 可在「设置 → 界面风格」一键切回经典原版外观（免卸载）；② 如需彻底退回 v2.0.4 稳定版安装包，可在「设置 → 版本与账号」先导出课表备份，卸载测试版后通过内置入口下载 v2.0.4 稳定版并恢复备份，课表与调课零丢失。\n\n主要更新内容：\n1. 全面升级 Google Material Design 3（含 M3 Expressive）视觉设计，新增「Material 3 现代 / 经典原版」界面风格一键切换\n2. 手机端默认升级为 M3 实色悬浮胶囊底栏 + 右上方独立添加课程 FAB，同时保留实时背景模糊实验开关与卓易通兼容防护\n3. 课表卡片采用无边框 Tonal 8 色板与「地点优先」排版（去掉 @ 前缀、优先完整显示教室号）\n4. 课程详情、选择周次、切换学期升级为 M3 ModalBottomSheet 底部抽屉\n5. 成绩页 GPA 看板、空教室分段日期条与绿空灰占矩阵、考试三级紧迫度卡片、第二课堂顶栏、排课与调课页同步升级 M3",
+  "apkUrl": "https://gh-proxy.com/https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.1.0-beta.1/aust-timetable-v2.1.0-beta.1.apk",
+  "githubApkUrl": "https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.1.0-beta.1/aust-timetable-v2.1.0-beta.1.apk",
+  "releasePageUrl": "https://github.com/c55108504-1248/aust-timetable-android/releases/tag/v2.1.0-beta.1",
+  "rollbackVersionName": "2.0.4",
+  "rollbackApkUrl": "https://gh-proxy.com/https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.0.4/aust-timetable-v2.0.4.apk",
+  "rollbackReleasePageUrl": "https://github.com/c55108504-1248/aust-timetable-android/releases/tag/v2.0.4"
 }

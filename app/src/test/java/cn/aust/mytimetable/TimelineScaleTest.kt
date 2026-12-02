@@ -1,5 +1,6 @@
 package cn.aust.mytimetable
 
+import androidx.compose.ui.unit.dp
 import cn.aust.mytimetable.school.SchoolCourse
 import java.time.LocalDate
 import java.time.LocalTime
@@ -30,5 +31,27 @@ class TimelineScaleTest {
         assertEquals(2, placed.getValue("c2").columnCount)
         assertEquals(2, placed.getValue("c3").columnCount)
         assertNotEquals(placed.getValue("c2").column, placed.getValue("c3").column)
+    }
+
+    @Test fun courseCellLineQuotaPrioritizesLocationOnPhoneAndExpandsTallBlocks() {
+        // Standard 2-period phone block (~65dp): 2 title lines, 2 room lines
+        val standardPhone = courseCellLineQuota(blockHeight = 65.dp, isWideCols = false, isSplit = false)
+        assertEquals(2, standardPhone.titleMaxLines)
+        assertEquals(2, standardPhone.roomMaxLines)
+
+        // Tall 3-period phone block (>= 80dp): title expands to 3 lines while keeping 2 room lines
+        val tallPhone = courseCellLineQuota(blockHeight = 84.dp, isWideCols = false, isSplit = false)
+        assertEquals(3, tallPhone.titleMaxLines)
+        assertEquals(2, tallPhone.roomMaxLines)
+
+        // Ultra-short phone block (< 38dp): 1 room line so title is not crushed
+        val shortPhone = courseCellLineQuota(blockHeight = 32.dp, isWideCols = false, isSplit = false)
+        assertEquals(2, shortPhone.titleMaxLines)
+        assertEquals(1, shortPhone.roomMaxLines)
+
+        // Tablet wide columns retain 3 title lines and 2 room lines
+        val tablet = courseCellLineQuota(blockHeight = 65.dp, isWideCols = true, isSplit = false)
+        assertEquals(3, tablet.titleMaxLines)
+        assertEquals(2, tablet.roomMaxLines)
     }
 }

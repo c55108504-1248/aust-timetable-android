@@ -34,6 +34,7 @@ keystore.properties
 /captures/
 
 # Assistant instructions, memory and conversation artifacts
+.handoff/
 .codex/
 .claude/
 .agents/

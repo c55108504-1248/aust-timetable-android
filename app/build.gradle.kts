@@ -13,8 +13,8 @@ android {
         applicationId = "cn.aust.mytimetable"
         minSdk = 26
         targetSdk = 37
-        versionCode = 24
-        versionName = "2.0.4"
+        versionCode = 25
+        versionName = "2.1.0-beta.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -76,6 +76,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
+    implementation("dev.chrisbanes.haze:haze:1.7.1")
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.work:work-runtime:2.10.5")

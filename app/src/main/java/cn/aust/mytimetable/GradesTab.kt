@@ -1,6 +1,10 @@
 package cn.aust.mytimetable
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,11 +13,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,11 +26,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,9 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.aust.mytimetable.school.CourseGradeItem
@@ -54,6 +61,7 @@ internal fun GradesTab(
     error: String?,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    bottomClearance: Dp = 0.dp,
 ) {
     val palette = LocalAppPalette.current
     var selectedSemesterId by remember { mutableStateOf("ALL") }
@@ -75,61 +83,61 @@ internal fun GradesTab(
 
     val courseCount = displayedGroups.sumOf { it.lessons.size }
 
-    Column(modifier.fillMaxSize().background(palette.bgPage)) {
+    // Dark mode uses primaryContainer / onPrimaryContainer to avoid overly bright full-bleed surface.
+    val heroBg = if (palette.isDark) palette.primaryContainer else palette.primary
+    val heroFg = if (palette.isDark) palette.onPrimaryContainer else palette.onPrimary
+
+    Column(modifier.fillMaxSize().background(palette.background)) {
         // Header bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(palette.bgSurface)
+                .background(palette.surface)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     "成绩查询",
-                    fontSize = 20.sp,
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
                     color = palette.textPrimary,
                 )
                 Text(
                     "直连安理教务系统 · 点击课程展开平时/期末分项",
-                    fontSize = 11.sp,
-                    color = palette.textMuted,
+                    fontSize = 11.5.sp,
+                    color = palette.textSecondary,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            Surface(
-                onClick = { if (!loading) onRefresh() },
-                shape = RoundedCornerShape(9.dp),
-                color = palette.accentSoft,
-            ) {
-                Text(
-                    if (loading) "刷新中…" else "刷新",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = palette.accent,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
+            M3TonalPillButton(
+                label = if (loading) "刷新中…" else "刷新",
+                leadingIcon = AppIcons.Refresh,
+                enabled = !loading,
+                onClick = onRefresh,
+            )
         }
-        HorizontalDivider(thickness = 0.5.dp, color = palette.borderSubtle)
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = palette.outlineVariant.copy(alpha = if (palette.isClassic) 1f else 0.45f),
+        )
 
         if (!error.isNullOrBlank()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(palette.dangerSoft)
+                    .background(palette.urgentBg)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(error, color = palette.danger, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text(error, color = palette.urgentText, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 Text(
                     "重试",
-                    color = palette.accent,
+                    color = palette.primary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable(enabled = !loading) { onRefresh() }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
@@ -140,7 +148,7 @@ internal fun GradesTab(
             loading && report == null -> {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(modifier = Modifier.size(34.dp), color = palette.accent, strokeWidth = 3.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(34.dp), color = palette.primary, strokeWidth = 3.dp)
                         Spacer(Modifier.height(10.dp))
                         Text("正在从教务系统拉取成绩单…", fontSize = 13.sp, color = palette.textSecondary)
                     }
@@ -155,10 +163,13 @@ internal fun GradesTab(
                         Spacer(Modifier.height(16.dp))
                         Button(
                             onClick = onRefresh,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primary,
+                                contentColor = palette.onPrimary,
+                            ),
                         ) {
-                            Text("立即查询成绩", color = Color.White)
+                            Text("立即查询成绩", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -169,57 +180,52 @@ internal fun GradesTab(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         LazyColumn(
                             modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                top = 14.dp,
+                                end = 16.dp,
+                                bottom = 14.dp + bottomClearance,
+                            ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             item(key = "hero") {
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = palette.accent,
+                                    shape = RoundedCornerShape(if (palette.isClassic) 16.dp else 28.dp),
+                                    color = heroBg,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Column(Modifier.weight(1f)) {
                                             Text(
                                                 if (selectedSemesterId == "ALL") "总平均绩点 (GPA)" else "本学期绩点 (GPA)",
-                                                fontSize = 11.sp,
-                                                color = Color(0xFFDBEAFE),
+                                                fontSize = 12.sp,
+                                                color = heroFg.copy(alpha = 0.82f),
                                             )
                                             Text(
                                                 heroGp,
-                                                fontSize = 28.sp,
+                                                fontSize = 38.sp,
+                                                lineHeight = 42.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White,
+                                                style = TabularNumberStyle,
+                                                color = heroFg,
                                                 modifier = Modifier.padding(top = 4.dp),
                                             )
                                         }
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            modifier = Modifier.width(88.dp),
-                                        ) {
-                                            Text("已修学分", fontSize = 11.sp, color = Color(0xFFDBEAFE))
-                                            Text(
-                                                heroCredits,
-                                                fontSize = 22.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(top = 4.dp),
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            HeroStatPill(
+                                                label = "已修学分",
+                                                value = heroCredits,
+                                                containerColor = heroFg.copy(alpha = 0.14f),
+                                                contentColor = heroFg,
                                             )
-                                        }
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            modifier = Modifier.width(72.dp),
-                                        ) {
-                                            Text("课程门数", fontSize = 11.sp, color = Color(0xFFDBEAFE))
-                                            Text(
-                                                "$courseCount",
-                                                fontSize = 22.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(top = 4.dp),
+                                            HeroStatPill(
+                                                label = "课程门数",
+                                                value = "$courseCount",
+                                                containerColor = heroFg.copy(alpha = 0.14f),
+                                                contentColor = heroFg,
                                             )
                                         }
                                     }
@@ -230,15 +236,14 @@ internal fun GradesTab(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState())
-                                        .padding(vertical = 2.dp),
+                                        .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    SemesterFilterChip("全部学期", selectedSemesterId == "ALL") {
+                                    GradeFilterChip("全部学期", selectedSemesterId == "ALL") {
                                         selectedSemesterId = "ALL"
                                     }
                                     report.semesters.forEach { group ->
-                                        SemesterFilterChip(group.semesterLabel, selectedSemesterId == group.semesterId) {
+                                        GradeFilterChip(group.semesterLabel, selectedSemesterId == group.semesterId) {
                                             selectedSemesterId = group.semesterId
                                         }
                                     }
@@ -305,47 +310,99 @@ internal fun GradesTab(
 }
 
 @Composable
-private fun SemesterFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val palette = LocalAppPalette.current
+private fun HeroStatPill(
+    label: String,
+    value: String,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+) {
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) palette.accent else palette.bgSurface,
-        border = BorderStroke(0.6.dp, if (selected) palette.accent else palette.borderSubtle),
+        color = containerColor,
     ) {
-        Text(
-            label,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) Color.White else palette.textSecondary,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Text(label, fontSize = 10.5.sp, color = contentColor.copy(alpha = 0.82f))
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = value,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                style = TabularNumberStyle,
+                color = contentColor,
+            )
+        }
     }
+}
+
+@Composable
+private fun GradeFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = LocalAppPalette.current
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                fontSize = 12.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                style = TabularNumberStyle,
+            )
+        },
+        leadingIcon = if (selected) {
+            {
+                Icon(
+                    imageVector = AppIcons.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        } else {
+            null
+        },
+        shape = RoundedCornerShape(10.dp),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = palette.secondaryContainer,
+            selectedLabelColor = palette.onSecondaryContainer,
+            selectedLeadingIconColor = palette.onSecondaryContainer,
+            containerColor = palette.surface,
+            labelColor = palette.textSecondary,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = palette.outlineVariant,
+            selectedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+        ),
+    )
 }
 
 @Composable
 private fun SemesterSectionHeader(group: SemesterGradeGroup) {
     val palette = LocalAppPalette.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp, start = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             group.semesterLabel,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
+            style = TabularNumberStyle,
             color = palette.textPrimary,
             modifier = Modifier.weight(1f),
         )
         Text(
             "绩点 ${group.semesterGp} · ${group.semesterCredits} 学分",
-            fontSize = 11.sp,
-            color = palette.textMuted,
+            fontSize = 11.5.sp,
+            style = TabularNumberStyle,
+            color = palette.textSecondary,
         )
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CourseGradeCard(
     item: CourseGradeItem,
@@ -356,63 +413,92 @@ private fun CourseGradeCard(
     val palette = LocalAppPalette.current
     Surface(
         onClick = onToggle,
-        shape = RoundedCornerShape(12.dp),
-        color = palette.bgSurface,
-        border = BorderStroke(0.6.dp, palette.borderSubtle),
+        shape = RoundedCornerShape(if (palette.isClassic) 12.dp else 20.dp),
+        color = palette.surface,
+        border = if (palette.isClassic) BorderStroke(0.6.dp, palette.outlineVariant) else null,
         modifier = modifier,
     ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(15.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         item.courseName,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         "学分 ${item.courseCredit}  ·  绩点 ${item.courseGp}" +
-                            if (item.subGrades.isNotEmpty()) "  ·  点击看分项" else "",
-                        fontSize = 11.sp,
-                        color = palette.textMuted,
+                            if (item.subGrades.isNotEmpty()) "  ·  点击展开分项" else "",
+                        fontSize = 11.5.sp,
+                        style = TabularNumberStyle,
+                        color = palette.textSecondary,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (item.passed) palette.passBg else palette.dangerSoft,
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (item.passed) palette.freeBg else palette.urgentBg,
+                    modifier = Modifier.widthIn(min = 52.dp).defaultMinSize(minHeight = 36.dp),
                 ) {
-                    Text(
-                        item.scoreText,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (item.passed) palette.passText else palette.danger,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            item.scoreText,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TabularNumberStyle,
+                            color = if (item.passed) palette.freeText else palette.urgentText,
+                        )
+                    }
                 }
             }
-            AnimatedVisibility(visible = expanded && item.subGrades.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            AnimatedVisibility(
+                visible = expanded && item.subGrades.isNotEmpty(),
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item.subGrades.forEach { sub ->
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = palette.bgElevated,
+                    item.subGrades.chunked(3).forEach { rowSubs ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                                Text("${sub.type}: ", fontSize = 11.sp, color = palette.textMuted)
-                                Text(
-                                    sub.scoreText,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (sub.passed) palette.textPrimary else palette.danger,
-                                )
+                            rowSubs.forEach { sub ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = palette.surfaceContainerLow,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            sub.type,
+                                            fontSize = 10.5.sp,
+                                            color = palette.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            sub.scoreText,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            style = TabularNumberStyle,
+                                            color = if (sub.passed) palette.textPrimary else palette.danger,
+                                        )
+                                    }
+                                }
                             }
+                            repeat(3 - rowSubs.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }

@@ -1,5 +1,7 @@
 package cn.aust.mytimetable
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import cn.aust.mytimetable.school.SchoolCourse
 import java.time.LocalTime
 
@@ -72,4 +74,32 @@ internal fun layoutDayCourses(dayCourses: List<SchoolCourse>): List<PlacedCourse
     }
     flushCluster()
     return result
+}
+
+internal data class CourseCellLineQuota(
+    val titleMaxLines: Int,
+    val roomMaxLines: Int,
+)
+
+/**
+ * Computes location-first line quotas for a timetable course block so classroom names remain
+ * legible on narrow phone columns before expanding title lines on taller blocks.
+ */
+internal fun courseCellLineQuota(
+    blockHeight: Dp,
+    isWideCols: Boolean,
+    isSplit: Boolean,
+): CourseCellLineQuota {
+    if (isWideCols) {
+        return CourseCellLineQuota(
+            titleMaxLines = if (isSplit && blockHeight < 64.dp) 2 else 3,
+            roomMaxLines = 2,
+        )
+    }
+    val roomMaxLines = if (blockHeight < 38.dp || (isSplit && blockHeight < 56.dp)) 1 else 2
+    val titleMaxLines = if (blockHeight >= 80.dp) 3 else 2
+    return CourseCellLineQuota(
+        titleMaxLines = titleMaxLines,
+        roomMaxLines = roomMaxLines,
+    )
 }

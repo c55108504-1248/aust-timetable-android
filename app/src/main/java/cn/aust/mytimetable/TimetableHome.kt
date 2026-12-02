@@ -9,8 +9,14 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -56,13 +62,17 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import cn.aust.mytimetable.school.SchoolCourse
 import cn.aust.mytimetable.school.SchoolViewModel
 import cn.aust.mytimetable.school.WeekPreview
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -72,12 +82,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-private enum class AppTab(val label: String, val icon: ImageVector) {
-    TIMETABLE("课表", AppIcons.CalendarMonth),
-    GRADES("成绩", AppIcons.School),
-    FREE_ROOMS("空教室", AppIcons.MeetingRoom),
-    EXAMS("考试", AppIcons.EventNote),
-    SECOND_CLASS("二课", AppIcons.QrCodeScanner),
+private enum class AppTab(
+    val label: String,
+    val outlinedIcon: ImageVector,
+    val filledIcon: ImageVector,
+) {
+    TIMETABLE("课表", AppIcons.CalendarMonth, AppIcons.CalendarMonthFilled),
+    GRADES("成绩", AppIcons.GradesOutlined, AppIcons.GradesFilled),
+    FREE_ROOMS("空教室", AppIcons.RoomOutlined, AppIcons.RoomFilled),
+    EXAMS("考试", AppIcons.ExamOutlined, AppIcons.ExamFilled),
+    SECOND_CLASS("二课", AppIcons.SecondClassOutlined, AppIcons.SecondClassFilled),
 }
 
 private val MIN_COMFORT_GRID_HEIGHT = 500.dp
@@ -87,9 +101,17 @@ private val SCROLL_COMFORT_GRID_HEIGHT = 540.dp
 fun TimetableHome(model: SchoolViewModel) {
     val prefs = LocalContext.current.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     var mode by rememberSaveable { mutableStateOf(prefs.getString("mode", "system") ?: "system") }
+    var uiStyle by rememberSaveable { mutableStateOf(prefs.getString("ui_style", UI_STYLE_M3) ?: UI_STYLE_M3) }
+    var navStyle by rememberSaveable { mutableStateOf(prefs.getString("nav_style", NAV_STYLE_AUTO) ?: NAV_STYLE_AUTO) }
+    var liveBlur by rememberSaveable {
+        val defaultBlur = defaultLiveBlurEnabled()
+        mutableStateOf(
+            if (prefs.contains("live_blur")) prefs.getBoolean("live_blur", defaultBlur) else defaultBlur,
+        )
+    }
     val state = model.state
     val updateController = rememberAppUpdateController()
-    TimetableTheme(mode) {
+    TimetableTheme(mode = mode, uiStyle = uiStyle) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize()) {
                 if (!state.initialized) {
@@ -98,10 +120,30 @@ fun TimetableHome(model: SchoolViewModel) {
                     val direction = if (targetState) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
                     slideIntoContainer(direction, tween(300)) togetherWith slideOutOfContainer(direction, tween(300))
                 }, label = "accountNavigation") { signedIn ->
-                    if (signedIn) SignedInWorkspace(model, mode, updateController) { value ->
-                        mode = value
-                        prefs.edit().putString("mode", value).apply()
-                    } else LoginPage(model, updateController)
+                    if (signedIn) SignedInWorkspace(
+                        model = model,
+                        mode = mode,
+                        uiStyle = uiStyle,
+                        navStyle = navStyle,
+                        liveBlur = liveBlur,
+                        updateController = updateController,
+                        changeMode = { value ->
+                            mode = value
+                            prefs.edit().putString("mode", value).apply()
+                        },
+                        changeUiStyle = { value ->
+                            uiStyle = value
+                            prefs.edit().putString("ui_style", value).apply()
+                        },
+                        changeNavStyle = { value ->
+                            navStyle = value
+                            prefs.edit().putString("nav_style", value).apply()
+                        },
+                        changeLiveBlur = { enabled ->
+                            liveBlur = enabled
+                            prefs.edit().putBoolean("live_blur", enabled).apply()
+                        },
+                    ) else LoginPage(model, updateController)
                 }
                 AppUpdateOverlays(updateController)
             }
@@ -109,18 +151,26 @@ fun TimetableHome(model: SchoolViewModel) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SignedInWorkspace(
     model: SchoolViewModel,
     mode: String,
+    uiStyle: String,
+    navStyle: String,
+    liveBlur: Boolean,
     updateController: AppUpdateController,
     changeMode: (String) -> Unit,
+    changeUiStyle: (String) -> Unit,
+    changeNavStyle: (String) -> Unit,
+    changeLiveBlur: (Boolean) -> Unit,
 ) {
     val palette = LocalAppPalette.current
     val context = LocalContext.current
     var activeTabName by rememberSaveable { mutableStateOf(AppTab.TIMETABLE.name) }
     val activeTab = remember(activeTabName) { AppTab.entries.firstOrNull { it.name == activeTabName } ?: AppTab.TIMETABLE }
     var secondClassMounted by rememberSaveable { mutableStateOf(false) }
+    var secondClassBarCollapsed by rememberSaveable { mutableStateOf(activeTab == AppTab.SECOND_CLASS) }
 
     var settings by rememberSaveable { mutableStateOf(false) }
     var chooseWeek by remember { mutableStateOf(false) }
@@ -145,7 +195,6 @@ private fun SignedInWorkspace(
     )
     val scope = rememberCoroutineScope()
 
-    // Lazy load campus tabs when selected
     LaunchedEffect(activeTab) {
         when (activeTab) {
             AppTab.GRADES -> model.loadGrades(force = false)
@@ -185,6 +234,18 @@ private fun SignedInWorkspace(
         context.startActivity(Intent(context, SchoolPortalActivity::class.java))
     }
 
+    val openAddCourse: () -> Unit = {
+        editCourse = null
+        editing = true
+    }
+
+    val showTimetableFab = activeTab == AppTab.TIMETABLE &&
+        !settings &&
+        !editing &&
+        state.viewingCurrent &&
+        semester != null &&
+        !palette.isClassic
+
     Box(Modifier.fillMaxSize()) {
         BackHandler(settings) { settings = false }
         BackHandler(!settings && !editing && activeTab != AppTab.TIMETABLE) {
@@ -209,121 +270,316 @@ private fun SignedInWorkspace(
                     onSave = { courses, delete, done -> model.editCourses(semester, courses, editCourse, delete, done) },
                 )
             } else {
-                BoxWithConstraints(Modifier.fillMaxSize().background(palette.bgPage)) {
+                BoxWithConstraints(Modifier.fillMaxSize().background(palette.background)) {
                     val isTabletLayout = maxWidth >= 600.dp
+                    val useFloatingNav = shouldUseFloatingNav(
+                        navStyle = navStyle,
+                        isTabletLayout = isTabletLayout,
+                        uiStyle = uiStyle,
+                    )
+                    val isSecondClassTab = activeTab == AppTab.SECOND_CLASS
+                    val floatingTabs = remember {
+                        AppTab.entries.map { tab ->
+                            FloatingNavTabItem(
+                                id = tab.name,
+                                label = tab.label,
+                                outlinedIcon = tab.outlinedIcon,
+                                filledIcon = tab.filledIcon,
+                            )
+                        }
+                    }
 
-                    val mainContent: @Composable (Modifier) -> Unit = { contentModifier ->
-                        AnimatedContent(
-                            targetState = settings,
-                            modifier = contentModifier,
-                            transitionSpec = {
-                                val direction = if (targetState) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
-                                slideIntoContainer(direction, tween(300)) togetherWith slideOutOfContainer(direction, tween(300))
-                            },
-                            label = "settingsNavigation",
-                        ) { showingSettings ->
-                            if (showingSettings) {
-                                SettingsPage(
-                                    state = state,
-                                    semesterLabel = semester?.label,
-                                    mode = mode,
-                                    updateController = updateController,
-                                    onBack = { settings = false },
-                                    onChooseSemester = { chooseSemester = true },
-                                    onChangeMode = changeMode,
-                                    onExportBackup = {
-                                        exportBackup.launch("安理课表备份-${ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}.json")
-                                    },
-                                    onRestoreBackup = {
-                                        restoreBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
-                                    },
-                                    onOpenPortal = openPortal,
-                                    onLogout = { model.logout(); settings = false },
-                                )
-                            } else {
-                                Box(Modifier.fillMaxSize()) {
-                                    // Keep SecondClassTab alive in composition once visited so login session persists across tab switches.
-                                    if (secondClassMounted) {
-                                        val secondActive = activeTab == AppTab.SECOND_CLASS
-                                        SecondClassTab(
-                                            visible = secondActive,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .zIndex(if (secondActive) 1f else 0f)
-                                                .alpha(if (secondActive) 1f else 0f),
-                                        )
-                                    }
+                    val tabsContent: @Composable (Modifier, Dp, Dp, HazeState?, Boolean) -> Unit =
+                        { contentModifier, tabBottomClearance, secondBottomClearance, hazeState, enableHazeOnPureTabs ->
+                            AnimatedContent(
+                                targetState = settings,
+                                modifier = contentModifier,
+                                transitionSpec = {
+                                    val direction = if (targetState) AnimatedContentTransitionScope.SlideDirection.Left else AnimatedContentTransitionScope.SlideDirection.Right
+                                    slideIntoContainer(direction, tween(300)) togetherWith slideOutOfContainer(direction, tween(300))
+                                },
+                                label = "settingsNavigation",
+                            ) { showingSettings ->
+                                if (showingSettings) {
+                                    SettingsPage(
+                                        state = state,
+                                        semesterLabel = semester?.label,
+                                        mode = mode,
+                                        uiStyle = uiStyle,
+                                        navStyle = navStyle,
+                                        liveBlur = liveBlur,
+                                        updateController = updateController,
+                                        onBack = { settings = false },
+                                        onChooseSemester = { chooseSemester = true },
+                                        onChangeMode = changeMode,
+                                        onChangeUiStyle = changeUiStyle,
+                                        onChangeNavStyle = changeNavStyle,
+                                        onChangeLiveBlur = changeLiveBlur,
+                                        onExportBackup = {
+                                            exportBackup.launch("安理课表备份-${ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}.json")
+                                        },
+                                        onRestoreBackup = {
+                                            restoreBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+                                        },
+                                        onOpenPortal = openPortal,
+                                        onLogout = { model.logout(); settings = false },
+                                    )
+                                } else {
+                                    Box(Modifier.fillMaxSize()) {
+                                        // Keep SecondClassTab (AndroidView WebView) strictly OUTSIDE hazeSource.
+                                        if (secondClassMounted) {
+                                            val secondActive = activeTab == AppTab.SECOND_CLASS
+                                            SecondClassTab(
+                                                visible = secondActive,
+                                                bottomClearance = secondBottomClearance,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .zIndex(if (secondActive) 2f else 0f)
+                                                    .alpha(if (secondActive) 1f else 0f),
+                                            )
+                                        }
 
-                                    when (activeTab) {
-                                        AppTab.TIMETABLE -> {
-                                            TimetableTabContent(
-                                                model = model,
-                                                pager = pager,
-                                                now = now,
-                                                hasAvailableUpdate = updateController.availableUpdate != null,
-                                                onChooseWeek = { chooseWeek = true },
-                                                onGoToWeek = goToWeek,
-                                                onAddCourse = { editCourse = null; editing = true },
-                                                onOpenSettings = { settings = true },
-                                                onCourseClick = { detail = it },
-                                                onCourseLongClick = {
-                                                    if (!state.busy && state.viewingCurrent) {
-                                                        editCourse = it
-                                                        editing = true
+                                        // Pure Compose tabs only: attach hazeSource ONLY when live blur is actively enabled.
+                                        if (activeTab != AppTab.SECOND_CLASS) {
+                                            val sourceModifier = if (enableHazeOnPureTabs && hazeState != null) {
+                                                Modifier.hazeSource(state = hazeState)
+                                            } else {
+                                                Modifier
+                                            }
+                                            Box(
+                                                Modifier
+                                                    .fillMaxSize()
+                                                    .then(sourceModifier)
+                                                    .zIndex(2f),
+                                            ) {
+                                                when (activeTab) {
+                                                    AppTab.TIMETABLE -> {
+                                                        TimetableTabContent(
+                                                            model = model,
+                                                            pager = pager,
+                                                            now = now,
+                                                            hasAvailableUpdate = updateController.availableUpdate != null,
+                                                            bottomClearance = tabBottomClearance,
+                                                            onChooseWeek = { chooseWeek = true },
+                                                            onGoToWeek = goToWeek,
+                                                            onAddCourse = openAddCourse,
+                                                            onOpenSettings = { settings = true },
+                                                            onCourseClick = { detail = it },
+                                                            onCourseLongClick = {
+                                                                if (!state.busy && state.viewingCurrent) {
+                                                                    editCourse = it
+                                                                    editing = true
+                                                                }
+                                                            },
+                                                            modifier = Modifier.fillMaxSize(),
+                                                        )
                                                     }
-                                                },
-                                                modifier = Modifier.fillMaxSize().zIndex(2f),
-                                            )
+                                                    AppTab.GRADES -> {
+                                                        GradesTab(
+                                                            report = state.gradeReport,
+                                                            loading = state.gradesLoading,
+                                                            error = state.gradesError,
+                                                            onRefresh = { model.loadGrades(force = true) },
+                                                            bottomClearance = tabBottomClearance,
+                                                            modifier = Modifier.fillMaxSize(),
+                                                        )
+                                                    }
+                                                    AppTab.FREE_ROOMS -> {
+                                                        FreeRoomsTab(
+                                                            campuses = state.campuses,
+                                                            selectedCampusId = state.selectedCampusId,
+                                                            selectedBuildingId = state.selectedBuildingId,
+                                                            selectedDate = state.freeRoomDate,
+                                                            occupancy = state.buildingOccupancy,
+                                                            loading = state.freeRoomsLoading,
+                                                            error = state.freeRoomsError,
+                                                            onSelectCampus = model::selectCampus,
+                                                            onSelectBuilding = model::selectBuilding,
+                                                            onSelectDate = model::selectFreeRoomDate,
+                                                            onRefresh = { model.loadCampusAndRooms(force = true) },
+                                                            bottomClearance = tabBottomClearance,
+                                                            modifier = Modifier.fillMaxSize(),
+                                                        )
+                                                    }
+                                                    AppTab.EXAMS -> {
+                                                        ExamsTab(
+                                                            tasks = state.examTasks,
+                                                            loaded = state.examsLoaded,
+                                                            loading = state.examsLoading,
+                                                            error = state.examsError,
+                                                            semesterLabel = semester?.label.orEmpty(),
+                                                            onRefresh = { model.loadExamTasks(force = true) },
+                                                            bottomClearance = tabBottomClearance,
+                                                            modifier = Modifier.fillMaxSize(),
+                                                        )
+                                                    }
+                                                    AppTab.SECOND_CLASS -> Unit
+                                                }
+                                            }
                                         }
-                                        AppTab.GRADES -> {
-                                            GradesTab(
-                                                report = state.gradeReport,
-                                                loading = state.gradesLoading,
-                                                error = state.gradesError,
-                                                onRefresh = { model.loadGrades(force = true) },
-                                                modifier = Modifier.fillMaxSize().zIndex(2f),
-                                            )
-                                        }
-                                        AppTab.FREE_ROOMS -> {
-                                            FreeRoomsTab(
-                                                campuses = state.campuses,
-                                                selectedCampusId = state.selectedCampusId,
-                                                selectedBuildingId = state.selectedBuildingId,
-                                                selectedDate = state.freeRoomDate,
-                                                occupancy = state.buildingOccupancy,
-                                                loading = state.freeRoomsLoading,
-                                                error = state.freeRoomsError,
-                                                onSelectCampus = model::selectCampus,
-                                                onSelectBuilding = model::selectBuilding,
-                                                onSelectDate = model::selectFreeRoomDate,
-                                                onRefresh = { model.loadCampusAndRooms(force = true) },
-                                                modifier = Modifier.fillMaxSize().zIndex(2f),
-                                            )
-                                        }
-                                        AppTab.EXAMS -> {
-                                            ExamsTab(
-                                                tasks = state.examTasks,
-                                                loaded = state.examsLoaded,
-                                                loading = state.examsLoading,
-                                                error = state.examsError,
-                                                semesterLabel = semester?.label.orEmpty(),
-                                                onRefresh = { model.loadExamTasks(force = true) },
-                                                modifier = Modifier.fillMaxSize().zIndex(2f),
-                                            )
-                                        }
-                                        AppTab.SECOND_CLASS -> Unit
                                     }
                                 }
                             }
                         }
-                    }
 
-                    if (isTabletLayout) {
-                        // Tablet & Foldables Unfolded: Left NavigationRail + Main Content
+                    if (useFloatingNav) {
+                        val supportsBlur = remember { supportsLiveBlur() }
+                        val activeLiveBlur = liveBlur &&
+                            supportsBlur &&
+                            !settings &&
+                            !isSecondClassTab &&
+                            resolveLiquidGlassTier(liveBlurEnabled = liveBlur) != LiquidGlassRenderTier.FROSTED_FALLBACK
+                        val hazeState = if (activeLiveBlur) rememberHazeState() else null
+
+                        val showExpandedNav = shouldShowExpandedFloatingNav(
+                            inSettings = settings,
+                            isSecondClassTab = isSecondClassTab,
+                            secondClassBarCollapsed = secondClassBarCollapsed,
+                        )
+                        val showCollapsedDot = shouldShowCollapsedNavDot(
+                            inSettings = settings,
+                            isSecondClassTab = isSecondClassTab,
+                            secondClassBarCollapsed = secondClassBarCollapsed,
+                        )
+                        val navBottomInset = WindowInsets.safeDrawing
+                            .only(WindowInsetsSides.Bottom)
+                            .asPaddingValues()
+                            .calculateBottomPadding()
+                        val baseBottomClearance = floatingNavBottomClearance(
+                            visible = showExpandedNav,
+                            navBarInsetBottom = navBottomInset,
+                        )
+                        val timetableClearance = timetableBottomClearance(
+                            baseClearance = baseBottomClearance,
+                            hasBottomOverlayFab = showTimetableFab && showExpandedNav,
+                        )
+                        val secondClassClearance = secondClassBottomClearance(
+                            expandedNavVisible = showExpandedNav,
+                            navBarInsetBottom = navBottomInset,
+                        )
+
+                        Box(Modifier.fillMaxSize()) {
+                            val contentInsetsModifier = if (!settings) {
+                                Modifier
+                                    .fillMaxSize()
+                                    .windowInsetsPadding(
+                                        WindowInsets.safeDrawing.only(
+                                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                                        ),
+                                    )
+                            } else {
+                                Modifier
+                                    .fillMaxSize()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                            }
+
+                            tabsContent(
+                                contentInsetsModifier,
+                                if (activeTab == AppTab.TIMETABLE) timetableClearance else baseBottomClearance,
+                                secondClassClearance,
+                                hazeState,
+                                activeLiveBlur,
+                            )
+
+                            // Standalone M3 FAB floating above the right side of the bottom capsule
+                            AnimatedVisibility(
+                                visible = showTimetableFab && showExpandedNav,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .zIndex(3f)
+                                    .windowInsetsPadding(
+                                        WindowInsets.safeDrawing.only(
+                                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                                        ),
+                                    )
+                                    .padding(
+                                        end = FLOATING_NAV_HORIZONTAL_MARGIN,
+                                        bottom = FLOATING_NAV_BOTTOM_MARGIN +
+                                            FLOATING_NAV_BAR_HEIGHT +
+                                            FLOATING_TIMETABLE_FAB_GAP,
+                                    ),
+                                enter = scaleIn(tween(200), initialScale = 0.78f) + fadeIn(tween(180)),
+                                exit = scaleOut(tween(150), targetScale = 0.78f) + fadeOut(tween(140)),
+                            ) {
+                                FloatingActionButton(
+                                    onClick = { if (!state.busy) openAddCourse() },
+                                    shape = RoundedCornerShape(16.dp),
+                                    containerColor = palette.primaryContainer,
+                                    contentColor = palette.onPrimaryContainer,
+                                    elevation = FloatingActionButtonDefaults.elevation(
+                                        defaultElevation = 4.dp,
+                                        pressedElevation = 6.dp,
+                                    ),
+                                    modifier = Modifier.size(FLOATING_TIMETABLE_FAB_SIZE),
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Add,
+                                        contentDescription = "添加课程",
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = showExpandedNav,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .zIndex(3f)
+                                    .windowInsetsPadding(
+                                        WindowInsets.safeDrawing.only(
+                                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                                        ),
+                                    )
+                                    .padding(bottom = FLOATING_NAV_BOTTOM_MARGIN),
+                                enter = slideInVertically(tween(240)) { it } + fadeIn(tween(200)),
+                                exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(160)),
+                            ) {
+                                FloatingLiquidGlassNavBar(
+                                    tabs = floatingTabs,
+                                    selectedIndex = activeTab.ordinal,
+                                    onSelect = { idx ->
+                                        val target = AppTab.entries[idx]
+                                        activeTabName = target.name
+                                        secondClassBarCollapsed = target == AppTab.SECOND_CLASS
+                                    },
+                                    onReselect = { idx ->
+                                        if (AppTab.entries[idx] == AppTab.SECOND_CLASS) {
+                                            secondClassBarCollapsed = true
+                                        }
+                                    },
+                                    hazeState = hazeState,
+                                    liveBlurEnabled = activeLiveBlur,
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = showCollapsedDot,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .zIndex(3f)
+                                    .windowInsetsPadding(
+                                        WindowInsets.safeDrawing.only(
+                                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                                        ),
+                                    )
+                                    .padding(
+                                        end = COLLAPSED_NAV_DOT_END_MARGIN,
+                                        bottom = COLLAPSED_NAV_DOT_BOTTOM_MARGIN,
+                                    ),
+                                enter = scaleIn(tween(200), initialScale = 0.72f) + fadeIn(tween(180)),
+                                exit = scaleOut(tween(150), targetScale = 0.72f) + fadeOut(tween(140)),
+                            ) {
+                                CollapsedLiquidGlassNavDot(
+                                    onClick = { secondClassBarCollapsed = false },
+                                )
+                            }
+                        }
+                    } else if (isTabletLayout) {
+                        // Tablet & Foldables Unfolded: Left NavigationRail + Main Content (Zero Haze)
                         Row(Modifier.fillMaxSize()) {
                             if (!settings) {
                                 NavigationRail(
-                                    containerColor = palette.bgSurface,
+                                    containerColor = if (palette.isClassic) palette.surface else palette.surfaceContainer,
                                     modifier = Modifier.fillMaxHeight(),
                                     windowInsets = WindowInsets.safeDrawing.only(
                                         WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Start,
@@ -331,14 +587,14 @@ private fun SignedInWorkspace(
                                     header = {
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
+                                            modifier = Modifier.padding(top = 8.dp, bottom = 10.dp),
                                         ) {
                                             Box(
                                                 modifier = Modifier
                                                     .size(44.dp)
                                                     .clip(CircleShape)
                                                     .background(Color.White)
-                                                    .border(0.6.dp, palette.borderSubtle, CircleShape)
+                                                    .border(0.6.dp, palette.outlineVariant, CircleShape)
                                                     .padding(3.dp),
                                             ) {
                                                 Image(
@@ -354,6 +610,27 @@ private fun SignedInWorkspace(
                                                 fontWeight = FontWeight.Bold,
                                                 color = palette.textPrimary,
                                             )
+                                            AnimatedVisibility(visible = showTimetableFab) {
+                                                FloatingActionButton(
+                                                    onClick = { if (!state.busy) openAddCourse() },
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    containerColor = palette.primaryContainer,
+                                                    contentColor = palette.onPrimaryContainer,
+                                                    elevation = FloatingActionButtonDefaults.elevation(
+                                                        defaultElevation = 2.dp,
+                                                        pressedElevation = 4.dp,
+                                                    ),
+                                                    modifier = Modifier
+                                                        .padding(top = 12.dp)
+                                                        .size(52.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AppIcons.Add,
+                                                        contentDescription = "添加课程",
+                                                        modifier = Modifier.size(22.dp),
+                                                    )
+                                                }
+                                            }
                                         }
                                     },
                                 ) {
@@ -361,22 +638,31 @@ private fun SignedInWorkspace(
                                         val selected = activeTab == tab
                                         NavigationRailItem(
                                             selected = selected,
-                                            onClick = { activeTabName = tab.name },
-                                            icon = { Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(22.dp)) },
+                                            onClick = {
+                                                activeTabName = tab.name
+                                                secondClassBarCollapsed = false
+                                            },
+                                            icon = {
+                                                Icon(
+                                                    if (selected) tab.filledIcon else tab.outlinedIcon,
+                                                    contentDescription = tab.label,
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            },
                                             label = { Text(tab.label, fontSize = 11.sp, maxLines = 1) },
                                             colors = NavigationRailItemDefaults.colors(
-                                                selectedIconColor = palette.accent,
-                                                selectedTextColor = palette.accent,
-                                                indicatorColor = palette.accentSoft,
-                                                unselectedIconColor = palette.textMuted,
-                                                unselectedTextColor = palette.textMuted,
+                                                selectedIconColor = palette.onPrimaryContainer,
+                                                selectedTextColor = palette.primary,
+                                                indicatorColor = palette.primaryContainer,
+                                                unselectedIconColor = palette.textSecondary,
+                                                unselectedTextColor = palette.textSecondary,
                                             ),
                                         )
                                     }
                                 }
-                                VerticalDivider(thickness = 0.6.dp, color = palette.borderSubtle)
+                                VerticalDivider(thickness = 0.6.dp, color = palette.outlineVariant.copy(alpha = 0.55f))
                             }
-                            mainContent(
+                            tabsContent(
                                 Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
@@ -386,33 +672,71 @@ private fun SignedInWorkspace(
                                                 if (settings) WindowInsetsSides.Start else WindowInsetsSides.End,
                                         ),
                                     ),
+                                0.dp,
+                                0.dp,
+                                null,
+                                false,
                             )
                         }
                     } else {
-                        // Phone Portrait: Bottom 5-Tab NavigationBar
+                        // Classic Phone Portrait: Solid Bottom 5-Tab NavigationBar (Zero Haze)
+                        val classicTimetableClearance = timetableBottomClearance(
+                            baseClearance = 0.dp,
+                            hasBottomOverlayFab = showTimetableFab,
+                        )
                         Scaffold(
-                            containerColor = palette.bgPage,
+                            containerColor = palette.background,
+                            floatingActionButton = {
+                                AnimatedVisibility(
+                                    visible = showTimetableFab,
+                                    enter = scaleIn(tween(200), initialScale = 0.78f) + fadeIn(tween(180)),
+                                    exit = scaleOut(tween(150), targetScale = 0.78f) + fadeOut(tween(140)),
+                                ) {
+                                    FloatingActionButton(
+                                        onClick = { if (!state.busy) openAddCourse() },
+                                        shape = RoundedCornerShape(16.dp),
+                                        containerColor = palette.primaryContainer,
+                                        contentColor = palette.onPrimaryContainer,
+                                        modifier = Modifier.size(FLOATING_TIMETABLE_FAB_SIZE),
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Add,
+                                            contentDescription = "添加课程",
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                }
+                            },
                             bottomBar = {
                                 if (!settings) {
                                     Column {
-                                        HorizontalDivider(thickness = 0.5.dp, color = palette.borderSubtle)
+                                        HorizontalDivider(thickness = 0.5.dp, color = palette.outlineVariant.copy(alpha = 0.6f))
                                         NavigationBar(
-                                            containerColor = palette.bgSurface,
+                                            containerColor = if (palette.isClassic) palette.surface else palette.surfaceContainer,
                                             tonalElevation = 0.dp,
                                         ) {
                                             AppTab.entries.forEach { tab ->
                                                 val selected = activeTab == tab
                                                 NavigationBarItem(
                                                     selected = selected,
-                                                    onClick = { activeTabName = tab.name },
-                                                    icon = { Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(21.dp)) },
+                                                    onClick = {
+                                                        activeTabName = tab.name
+                                                        secondClassBarCollapsed = false
+                                                    },
+                                                    icon = {
+                                                        Icon(
+                                                            if (selected) tab.filledIcon else tab.outlinedIcon,
+                                                            contentDescription = tab.label,
+                                                            modifier = Modifier.size(21.dp),
+                                                        )
+                                                    },
                                                     label = { Text(tab.label, fontSize = 11.sp, maxLines = 1) },
                                                     colors = NavigationBarItemDefaults.colors(
-                                                        selectedIconColor = palette.accent,
-                                                        selectedTextColor = palette.accent,
-                                                        indicatorColor = palette.accentSoft,
-                                                        unselectedIconColor = palette.textMuted,
-                                                        unselectedTextColor = palette.textMuted,
+                                                        selectedIconColor = palette.onPrimaryContainer,
+                                                        selectedTextColor = palette.primary,
+                                                        indicatorColor = palette.primaryContainer,
+                                                        unselectedIconColor = palette.textSecondary,
+                                                        unselectedTextColor = palette.textSecondary,
                                                     ),
                                                 )
                                             }
@@ -421,52 +745,106 @@ private fun SignedInWorkspace(
                                 }
                             },
                         ) { padding ->
-                            mainContent(Modifier.fillMaxSize().padding(padding))
+                            tabsContent(
+                                Modifier.fillMaxSize().padding(padding),
+                                if (activeTab == AppTab.TIMETABLE) classicTimetableClearance else 0.dp,
+                                0.dp,
+                                null,
+                                false,
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Dialogs & Overlays
+        // M3 ModalBottomSheet: 切换学期
         if (chooseSemester) {
-            AlertDialog(
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
                 onDismissRequest = { chooseSemester = false },
-                title = { Text("切换学期") },
-                text = {
-                    Column(
-                        Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                sheetState = sheetState,
+                sheetMaxWidth = 520.dp,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                containerColor = palette.surfaceContainerLow,
+                dragHandle = { BottomSheetDefaults.DragHandle(color = palette.outlineVariant) },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        state.semesters.forEach { choice ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (choice.semester == semester) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth().clickable(enabled = !state.busy) {
+                        Text(
+                            "切换学期",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        M3TonalPillButton(
+                            label = if (state.busy) "获取中…" else "获取学校学期",
+                            leadingIcon = AppIcons.Refresh,
+                            enabled = !state.busy,
+                            onClick = model::loadSemesters,
+                        )
+                    }
+                    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = palette.primary)
+                    state.semesters.forEach { choice ->
+                        val selected = choice.semester == semester
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) palette.primaryContainer else palette.surface,
+                            onClick = {
+                                if (!state.busy) {
                                     model.selectSemester(choice)
                                     chooseSemester = false
                                     settings = false
-                                },
+                                }
+                            },
+                            enabled = !state.busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(choice.semester.label, style = MaterialTheme.typography.bodyMedium)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        choice.semester.label,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) palette.onPrimaryContainer else palette.textPrimary,
+                                    )
                                     Text(
                                         listOfNotNull(
                                             if (choice.key == state.currentKey) "当前学期" else null,
-                                            if (choice.saved) "已保存" else "首次查看需联网",
+                                            if (choice.saved) "已保存至本地" else "首次查看需联网",
                                         ).joinToString(" · "),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (selected) palette.onPrimaryContainer.copy(alpha = 0.8f) else palette.textSecondary,
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = AppIcons.Check,
+                                        contentDescription = "已选中",
+                                        tint = palette.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
                         }
                     }
-                },
-                confirmButton = { TextButton(onClick = { chooseSemester = false }) { Text("关闭") } },
-                dismissButton = { TextButton(onClick = model::loadSemesters, enabled = !state.busy) { Text("获取学校学期") } },
-            )
+                }
+            }
         }
 
         AnimatedVisibility(
@@ -483,22 +861,40 @@ private fun SignedInWorkspace(
         state.notice?.let { message ->
             AlertDialog(
                 onDismissRequest = model::dismissNotice,
-                containerColor = MaterialTheme.colorScheme.surface,
-                title = { Text("提示") },
-                text = { Text(message) },
-                confirmButton = { TextButton(onClick = model::dismissNotice) { Text("确认") } },
+                shape = RoundedCornerShape(28.dp),
+                containerColor = palette.surfaceContainerHigh,
+                icon = {
+                    Icon(
+                        imageVector = AppIcons.Info,
+                        contentDescription = null,
+                        tint = palette.primary,
+                    )
+                },
+                title = { Text("提示", fontWeight = FontWeight.SemiBold) },
+                text = { Text(message, color = palette.textSecondary) },
+                confirmButton = {
+                    Button(
+                        onClick = model::dismissNotice,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primary,
+                            contentColor = palette.onPrimary,
+                        ),
+                    ) { Text("确认") }
+                },
             )
         }
 
         state.backupPreview?.let { backup ->
             AlertDialog(
                 onDismissRequest = model::cancelRestore,
-                containerColor = MaterialTheme.colorScheme.surface,
-                title = { Text("恢复这份备份？") },
+                shape = RoundedCornerShape(28.dp),
+                containerColor = palette.surfaceContainerHigh,
+                title = { Text("恢复这份备份？", fontWeight = FontWeight.SemiBold) },
                 text = {
                     Column(
                         Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
                             "备份时间：${
@@ -506,96 +902,332 @@ private fun SignedInWorkspace(
                                     .atZone(ZoneId.of("Asia/Shanghai"))
                                     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
                             }",
+                            style = TabularNumberStyle.copy(color = palette.textPrimary),
                         )
-                        Text("${backup.semesters.size} 个学期 · ${backup.courses} 次上课")
-                        Text(backup.semesters.joinToString("\n"))
-                        Text("将覆盖全部学期的课表和备注，备份后的修改将丢失。")
-                    }
-                },
-                confirmButton = { TextButton(onClick = model::restoreBackup, enabled = !state.busy) { Text("确认恢复") } },
-                dismissButton = { TextButton(onClick = model::cancelRestore, enabled = !state.busy) { Text("取消") } },
-            )
-        }
-
-        if (chooseWeek && semester != null) {
-            AlertDialog(
-                onDismissRequest = { chooseWeek = false },
-                title = { Text("选择周次") },
-                text = {
-                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                        (1..semester.weekCount).chunked(4).forEach { weeks ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                weeks.forEach { week ->
-                                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                        WeekNumberButton(week, week == pager.currentPage + 1) {
-                                            goToWeek(week)
-                                            chooseWeek = false
-                                        }
-                                    }
-                                }
-                                repeat(4 - weeks.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
-                    }
-                },
-                confirmButton = { FilledTonalButton(onClick = { chooseWeek = false }) { Text("关闭") } },
-            )
-        }
-
-        syncResult?.let { (title, reason) ->
-            Dialog(onDismissRequest = { syncResult = null; model.dismissSyncNotice() }) {
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
-                    Column(
-                        Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                        reason?.let {
+                        Text(
+                            "${backup.semesters.size} 个学期 · ${backup.courses} 次上课",
+                            style = TabularNumberStyle.copy(color = palette.primary, fontWeight = FontWeight.Medium),
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = palette.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Text(
-                                it,
-                                Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
-                                textAlign = TextAlign.Center,
+                                backup.semesters.joinToString("\n"),
+                                fontSize = 12.5.sp,
+                                color = palette.textSecondary,
+                                modifier = Modifier.padding(12.dp),
                             )
                         }
-                        FilledTonalButton(
-                            onClick = { syncResult = null; model.dismissSyncNotice() },
+                        Text(
+                            "将覆盖全部学期的课表和备注，备份后的修改将丢失。",
+                            fontSize = 12.5.sp,
+                            color = palette.danger,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = model::restoreBackup,
+                        enabled = !state.busy,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primary,
+                            contentColor = palette.onPrimary,
+                        ),
+                    ) { Text("确认恢复") }
+                },
+                dismissButton = {
+                    TextButton(onClick = model::cancelRestore, enabled = !state.busy) {
+                        Text("取消", color = palette.textSecondary)
+                    }
+                },
+            )
+        }
+
+        // M3 ModalBottomSheet: 选择周次
+        if (chooseWeek && semester != null) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val currentTeachingWeek = semester.weekAt(now.toLocalDate())
+            val selectedWeek = pager.currentPage + 1
+            ModalBottomSheet(
+                onDismissRequest = { chooseWeek = false },
+                sheetState = sheetState,
+                sheetMaxWidth = 520.dp,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                containerColor = palette.surfaceContainerLow,
+                dragHandle = { BottomSheetDefaults.DragHandle(color = palette.outlineVariant) },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "选择周次",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary,
+                            )
+                            Text(
+                                currentTeachingWeek?.let { "当前教学周：第 $it 周" } ?: semester.label,
+                                fontSize = 12.sp,
+                                style = TabularNumberStyle,
+                                color = palette.textSecondary,
+                            )
+                        }
+                        if (currentTeachingWeek != null && currentTeachingWeek != selectedWeek) {
+                            M3TonalPillButton(
+                                label = "回到本周",
+                                onClick = {
+                                    goToWeek(currentTeachingWeek)
+                                    chooseWeek = false
+                                },
+                            )
+                        }
+                    }
+                    (1..semester.weekCount).chunked(5).forEach { weeks ->
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("确认") }
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            weeks.forEach { week ->
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                    WeekNumberButton(
+                                        week = week,
+                                        selected = week == selectedWeek,
+                                        isCurrentWeek = week == currentTeachingWeek,
+                                    ) {
+                                        goToWeek(week)
+                                        chooseWeek = false
+                                    }
+                                }
+                            }
+                            repeat(5 - weeks.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
                 }
             }
         }
 
-        detail?.let { course ->
+        syncResult?.let { (title, reason) ->
             AlertDialog(
-                onDismissRequest = { detail = null },
-                title = { Text(course.name) },
-                text = {
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("${course.date}  周${"一二三四五六日"[course.date.dayOfWeek.value - 1]}")
-                        Text("时间  ${course.start}—${course.end}")
-                        Text("教师  ${course.teachers.joinToString("、")}")
-                        Text("地点  ${course.rooms.joinToString("、").ifBlank { "待定" }}")
-                        Text("备注  ${course.notes.ifBlank { "暂无" }}")
+                onDismissRequest = { syncResult = null; model.dismissSyncNotice() },
+                shape = RoundedCornerShape(28.dp),
+                containerColor = palette.surfaceContainerHigh,
+                title = {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                    )
+                },
+                text = reason?.let {
+                    {
                         Text(
-                            if (course.manual) "手动添加" else if (course.localId != null) "学校教务 · 已单独修改" else "学校教务",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            it,
+                            modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                            color = palette.textSecondary,
                         )
                     }
                 },
-                dismissButton = if (state.viewingCurrent && !state.busy) {
-                    {
-                        TextButton(onClick = {
-                            val target = course
-                            detail = null
-                            editCourse = target
-                            editing = true
-                        }) { Text("编辑/调课") }
+                confirmButton = {
+                    Button(
+                        onClick = { syncResult = null; model.dismissSyncNotice() },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primary,
+                            contentColor = palette.onPrimary,
+                        ),
+                    ) { Text("确认") }
+                },
+            )
+        }
+
+        // M3 ModalBottomSheet: 课程详情
+        detail?.let { course ->
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val courseToken = courseColorFor(
+                course.name,
+                palette.isDark,
+                uiStyle = if (palette.isClassic) UI_STYLE_CLASSIC else UI_STYLE_M3,
+            )
+            val sourceLabel = when {
+                course.manual -> "手动添加"
+                course.localId != null -> "学校教务 · 已单独修改"
+                else -> "学校教务"
+            }
+            val weekNum = semester?.weekAt(course.date)
+            ModalBottomSheet(
+                onDismissRequest = { detail = null },
+                sheetState = sheetState,
+                sheetMaxWidth = 520.dp,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                containerColor = palette.surfaceContainerLow,
+                dragHandle = { BottomSheetDefaults.DragHandle(color = palette.outlineVariant) },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(horizontal = 22.dp)
+                        .padding(bottom = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = courseToken.bg,
+                        ) {
+                            Text(
+                                text = sourceLabel,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = courseToken.title,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        if (weekNum != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = palette.secondaryContainer,
+                            ) {
+                                Text(
+                                    text = "第 $weekNum 周",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    style = TabularNumberStyle,
+                                    color = palette.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
                     }
-                } else null,
-                confirmButton = { FilledTonalButton(onClick = { detail = null }) { Text("关闭") } },
+
+                    Text(
+                        text = course.name,
+                        fontSize = 22.sp,
+                        lineHeight = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = palette.surface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CourseDetailInfoRow(
+                                icon = AppIcons.Schedule,
+                                label = "时间",
+                                value = "${course.date} 周${"一二三四五六日"[course.date.dayOfWeek.value - 1]} · ${course.start}—${course.end}",
+                            )
+                            CourseDetailInfoRow(
+                                icon = AppIcons.LocationOn,
+                                label = "地点",
+                                value = course.rooms.joinToString("、").ifBlank { "待定" },
+                            )
+                            CourseDetailInfoRow(
+                                icon = AppIcons.Person,
+                                label = "教师",
+                                value = course.teachers.joinToString("、").ifBlank { "未填写" },
+                            )
+                            CourseDetailInfoRow(
+                                icon = AppIcons.Notes,
+                                label = "备注",
+                                value = course.notes.ifBlank { "暂无" },
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { detail = null },
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f).height(44.dp),
+                        ) {
+                            Text("关闭")
+                        }
+                        if (state.viewingCurrent && !state.busy) {
+                            Button(
+                                onClick = {
+                                    val target = course
+                                    detail = null
+                                    editCourse = target
+                                    editing = true
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.primary,
+                                    contentColor = palette.onPrimary,
+                                ),
+                                modifier = Modifier.weight(1f).height(44.dp),
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("编辑 / 调课", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CourseDetailInfoRow(
+    icon: ImageVector,
+    label: String,
+    value: String,
+) {
+    val palette = LocalAppPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = palette.primary,
+            modifier = Modifier.padding(top = 2.dp).size(18.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, fontSize = 11.sp, color = palette.textMuted)
+            Text(
+                text = value,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                style = TabularNumberStyle,
+                color = palette.textPrimary,
             )
         }
     }
@@ -607,6 +1239,7 @@ private fun TimetableTabContent(
     pager: androidx.compose.foundation.pager.PagerState,
     now: ZonedDateTime,
     hasAvailableUpdate: Boolean,
+    bottomClearance: Dp,
     onChooseWeek: () -> Unit,
     onGoToWeek: (Int) -> Unit,
     onAddCourse: () -> Unit,
@@ -619,90 +1252,140 @@ private fun TimetableTabContent(
     val state = model.state
     val semester = state.stored?.download?.semester
     val preview = state.stored?.week((pager.settledPage + 1).coerceAtMost(semester?.weekCount ?: 1))
+    val hasBusinessSwitcher = state.signedIn && state.viewingCurrent && state.businesses.size > 1
 
-    Column(modifier.background(palette.bgPage)) {
+    Column(modifier.background(palette.background)) {
         Column(
-            Modifier
+            modifier = Modifier
                 .fillMaxWidth()
-                .background(palette.bgSurface)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+                .background(palette.surface)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
             Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    preview?.let { "第 ${it.week} 周 ▾" } ?: "安理课表",
-                    Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable(enabled = preview != null, onClick = onChooseWeek)
-                        .padding(vertical = 4.dp, horizontal = 4.dp),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary,
-                    maxLines = 1,
-                )
-                if (state.viewingCurrent) {
-                    HeaderButton("本周", enabled = semester?.weekAt(now.toLocalDate()) != null) {
-                        semester?.weekAt(now.toLocalDate())?.let(onGoToWeek)
+                // Two-line academic header with clean week selector pill
+                Surface(
+                    onClick = onChooseWeek,
+                    enabled = preview != null,
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.Transparent,
+                ) {
+                    Column(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = preview?.let { "第 ${it.week} 周" } ?: "安理课表",
+                                fontSize = if (palette.isClassic) 18.sp else 22.sp,
+                                fontWeight = if (palette.isClassic) FontWeight.Bold else FontWeight.SemiBold,
+                                style = TabularNumberStyle,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                            )
+                            if (preview != null) {
+                                Icon(
+                                    imageVector = AppIcons.ArrowDropDown,
+                                    contentDescription = "切换周次",
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!state.viewingCurrent && semester != null) {
+                                Text(
+                                    text = semester.label,
+                                    fontSize = 11.5.sp,
+                                    color = palette.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            preview?.let {
+                                val range = it.semester.range(it.week)
+                                Text(
+                                    text = "${range.start.format(DateTimeFormatter.ofPattern("M.d"))}—${range.end.format(DateTimeFormatter.ofPattern("M.d"))}",
+                                    fontSize = 12.sp,
+                                    style = TabularNumberStyle,
+                                    color = palette.textSecondary,
+                                )
+                            }
+                        }
                     }
                 }
+
                 Spacer(Modifier.weight(1f))
-                if (state.viewingCurrent) HeaderButton("＋", enabled = semester != null && !state.busy, onClick = onAddCourse)
-                if (state.viewingCurrent) HeaderButton("同步", enabled = !state.busy && !state.storageProblem) {
-                    model.readCurrent()
-                }
-                Box {
-                    HeaderButton("设置", onClick = onOpenSettings)
-                    if (hasAvailableUpdate) {
-                        Box(
-                            Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 2.dp, end = 2.dp)
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(palette.danger),
-                        )
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!state.viewingCurrent) {
-                    Text(semester?.label.orEmpty(), fontSize = 11.sp, color = palette.accent, fontWeight = FontWeight.Medium)
-                }
-                preview?.let {
-                    val range = it.semester.range(it.week)
-                    Text(
-                        "${range.start.format(DateTimeFormatter.ofPattern("M.d"))}—${range.end.format(DateTimeFormatter.ofPattern("M.d"))}",
-                        fontSize = 11.sp,
-                        color = palette.textMuted,
+
+                if (state.viewingCurrent) {
+                    M3TonalPillButton(
+                        label = "本周",
+                        enabled = semester?.weekAt(now.toLocalDate()) != null,
+                        onClick = { semester?.weekAt(now.toLocalDate())?.let(onGoToWeek) },
                     )
                 }
+                if (state.viewingCurrent && palette.isClassic) {
+                    M3HeaderIconButton(
+                        icon = AppIcons.Add,
+                        contentDescription = "添加课程",
+                        enabled = semester != null && !state.busy,
+                        onClick = onAddCourse,
+                    )
+                }
+                if (state.viewingCurrent) {
+                    M3HeaderIconButton(
+                        icon = AppIcons.Sync,
+                        contentDescription = "同步课表",
+                        enabled = !state.busy && !state.storageProblem,
+                        onClick = { model.readCurrent() },
+                    )
+                }
+                M3HeaderIconButton(
+                    icon = AppIcons.Settings,
+                    contentDescription = "设置",
+                    showBadge = hasAvailableUpdate,
+                    onClick = onOpenSettings,
+                )
             }
         }
-        HorizontalDivider(thickness = 0.5.dp, color = palette.borderSubtle)
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = palette.outlineVariant.copy(alpha = if (palette.isClassic) 1f else 0.45f),
+        )
 
         if (state.busy) {
-            LinearProgressIndicator(Modifier.fillMaxWidth(), color = palette.accent)
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = palette.primary)
             Text(
                 if (state.status == "登录中…") "登录中…" else state.status,
-                Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                Modifier.padding(horizontal = 14.dp, vertical = 3.dp),
                 fontSize = 11.sp,
                 color = palette.textSecondary,
             )
         }
 
         if (preview == null) {
-            Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 24.dp + bottomClearance),
+                contentAlignment = Alignment.Center,
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(state.status, color = palette.textSecondary)
                     if (state.signedIn && !state.busy) {
-                        Button(onClick = { model.readCurrent() }) { Text("同步整学期课表") }
+                        Button(
+                            onClick = { model.readCurrent() },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primary,
+                                contentColor = palette.onPrimary,
+                            ),
+                        ) { Text("同步整学期课表") }
                     }
                 }
             }
@@ -712,6 +1395,7 @@ private fun TimetableTabContent(
                     WeekTimeline(
                         preview = weekPreview,
                         now = now,
+                        bottomClearance = if (hasBusinessSwitcher) 0.dp else bottomClearance,
                         onCourse = onCourseClick,
                         onEdit = onCourseLongClick,
                         modifier = Modifier.fillMaxSize(),
@@ -720,9 +1404,11 @@ private fun TimetableTabContent(
             }
         }
 
-        if (state.signedIn && state.viewingCurrent && state.businesses.size > 1) {
+        if (hasBusinessSwitcher) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 4.dp + bottomClearance),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 state.businesses.forEach { business ->
@@ -740,10 +1426,16 @@ private fun SettingsPage(
     state: cn.aust.mytimetable.school.SchoolUiState,
     semesterLabel: String?,
     mode: String,
+    uiStyle: String,
+    navStyle: String,
+    liveBlur: Boolean,
     updateController: AppUpdateController,
     onBack: () -> Unit,
     onChooseSemester: () -> Unit,
     onChangeMode: (String) -> Unit,
+    onChangeUiStyle: (String) -> Unit,
+    onChangeNavStyle: (String) -> Unit,
+    onChangeLiveBlur: (Boolean) -> Unit,
     onExportBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
     onOpenPortal: () -> Unit,
@@ -751,160 +1443,468 @@ private fun SettingsPage(
 ) {
     val palette = LocalAppPalette.current
     val remoteUpdate = updateController.availableUpdate
+    val blurSupported = remember { supportsLiveBlur() }
+    var showRollbackDialog by remember { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(if (palette.isClassic) 14.dp else 22.dp)
+    val cardBorder = if (palette.isClassic) BorderStroke(0.6.dp, palette.outlineVariant) else null
+
     Box(
-        Modifier.fillMaxSize().background(palette.bgPage),
+        Modifier.fillMaxSize().background(palette.background),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
             Modifier
-                .widthIn(max = 600.dp)
+                .widthIn(max = 620.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            FilledTonalButton(onClick = onBack) { Text("‹ 返回课表") }
-            Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = palette.bgSurface,
-                border = BorderStroke(0.6.dp, palette.borderSubtle),
+            // M3 Top Bar
+            Row(
                 modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("学期切换", style = MaterialTheme.typography.titleMedium)
-                    FilledTonalButton(
-                        onClick = onChooseSemester,
-                        enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(semesterLabel ?: "选择学期", textAlign = TextAlign.Center)
-                    }
-                }
+                M3HeaderIconButton(
+                    icon = AppIcons.ArrowBack,
+                    contentDescription = "返回课表",
+                    onClick = onBack,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "设置",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                )
             }
 
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = palette.bgSurface,
-                border = BorderStroke(0.6.dp, palette.borderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("外观主题", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp))
-                    listOf("light" to "浅色模式", "dark" to "深色模式", "system" to "跟随系统").forEach { (value, label) ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .selectable(selected = mode == value, role = Role.RadioButton, onClick = { onChangeMode(value) })
-                                .padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = mode == value, onClick = null)
-                            Text(label, Modifier.padding(start = 12.dp))
-                        }
-                    }
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = palette.bgSurface,
-                border = BorderStroke(0.6.dp, palette.borderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("备份与互通（兼容鸿蒙版 JSON）", style = MaterialTheme.typography.titleMedium)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        FilledTonalButton(
-                            onClick = onExportBackup,
-                            enabled = !state.busy && state.stored != null && !state.storageProblem,
-                            modifier = Modifier.weight(1f),
-                        ) { Text("导出备份") }
-                        FilledTonalButton(
-                            onClick = onRestoreBackup,
-                            enabled = !state.busy,
-                            modifier = Modifier.weight(1f),
-                        ) { Text("恢复备份") }
-                    }
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = palette.bgSurface,
-                border = BorderStroke(0.6.dp, palette.borderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Group 1: 外观与风格
+            SettingsSectionCard(title = "外观与风格", shape = cardShape, border = cardBorder) {
+                Text(
+                    "界面风格",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+                listOf(
+                    Triple(UI_STYLE_M3, "Material 3 现代（默认）", "Tonal 色阶层级、无边框课表块、悬浮胶囊底栏与独立添加钮"),
+                    Triple(UI_STYLE_CLASSIC, "经典原版", "冷灰蓝配色、1dp 课表细边框、贴边底栏与顶栏快速入口"),
+                ).forEach { (value, label, desc) ->
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .selectable(selected = uiStyle == value, role = Role.RadioButton, onClick = { onChangeUiStyle(value) })
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("版本与更新", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        if (remoteUpdate != null) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = palette.dangerSoft,
-                            ) {
-                                Text(
-                                    "有新版 v${remoteUpdate.versionName}",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.danger,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
-                        } else {
-                            Text(
-                                "当前 v${updateController.localVersionName}",
-                                fontSize = 12.sp,
-                                color = palette.textMuted,
-                            )
+                        RadioButton(selected = uiStyle == value, onClick = null)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(label, fontSize = 14.5.sp, color = palette.textPrimary)
+                            Text(desc, fontSize = 11.5.sp, lineHeight = 16.sp, color = palette.textSecondary)
                         }
                     }
-                    Text(
-                        "自动从国内加速节点与 GitHub 同步检测新版，覆盖安装保留全部课表数据。",
-                        fontSize = 12.sp,
-                        color = palette.textMuted,
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        FilledTonalButton(
-                            onClick = { updateController.triggerCheck(manual = true) },
-                            enabled = !updateController.checking,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                when {
-                                    updateController.checking -> "正在检查…"
-                                    remoteUpdate != null -> "查看新版 v${remoteUpdate.versionName}"
-                                    else -> "检查更新"
-                                },
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = { updateController.openUrl(AppUpdateChecker.GITHUB_RELEASES_LATEST_PAGE) },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("GitHub 发布页") }
+                }
+
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = palette.gridLine,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+
+                Text(
+                    "深浅主题",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+                listOf("light" to "浅色模式", "dark" to "深色模式", "system" to "跟随系统").forEach { (value, label) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .selectable(selected = mode == value, role = Role.RadioButton, onClick = { onChangeMode(value) })
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = mode == value, onClick = null)
+                        Text(label, fontSize = 14.5.sp, color = palette.textPrimary, modifier = Modifier.padding(start = 12.dp))
                     }
                 }
             }
 
-            OutlinedButton(
-                onClick = onOpenPortal,
-                enabled = !state.busy,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("打开教务网页版核对") }
+            // Group 2: 导航栏布局
+            SettingsSectionCard(title = "导航栏布局", shape = cardShape, border = cardBorder) {
+                listOf(
+                    Triple(
+                        NAV_STYLE_AUTO,
+                        "智能适配（默认）",
+                        if (uiStyle == UI_STYLE_CLASSIC) {
+                            "经典风格下自动采用贴边底栏/平板左侧栏"
+                        } else {
+                            "手机采用底部悬浮胶囊，平板采用左侧 NavigationRail"
+                        },
+                    ),
+                    Triple(NAV_STYLE_FLOATING, "悬浮胶囊底栏", "手机与平板统一采用底部居中悬浮胶囊"),
+                    Triple(NAV_STYLE_CLASSIC, "经典贴边布局", "统一采用平板左侧栏与手机贴边底栏，兼容更稳"),
+                ).forEach { (value, label, desc) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .selectable(selected = navStyle == value, role = Role.RadioButton, onClick = { onChangeNavStyle(value) })
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = navStyle == value, onClick = null)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(label, fontSize = 14.5.sp, color = palette.textPrimary)
+                            Text(desc, fontSize = 11.5.sp, lineHeight = 16.sp, color = palette.textSecondary)
+                        }
+                    }
+                }
 
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (navStyle != NAV_STYLE_CLASSIC) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = palette.gridLine,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                "实时背景模糊与光效",
+                                fontSize = 14.5.sp,
+                                color = if (blurSupported) palette.textPrimary else palette.textMuted,
+                            )
+                            Text(
+                                when {
+                                    isVirtualizedAndroidContainer ->
+                                        "已检测到兼容容器环境（如卓易通），自动禁用实时模糊以防闪退与白屏"
+                                    !blurSupported ->
+                                        "当前系统版本不支持硬件实时模糊（需 Android 12+），已使用高对比度实色胶囊"
+                                    else ->
+                                        "默认关闭以呈现纯粹 M3 实色悬浮胶囊；开启后底栏将实时透出下方色彩"
+                                },
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                color = palette.textSecondary,
+                            )
+                        }
+                        Switch(
+                            checked = liveBlur && blurSupported,
+                            enabled = blurSupported,
+                            onCheckedChange = onChangeLiveBlur,
+                        )
+                    }
+                }
+            }
 
-            OutlinedButton(
-                onClick = onLogout,
-                enabled = state.signedIn || state.vaultProblem,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.danger),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("退出当前账号") }
+            // Group 3: 学期与数据备份
+            SettingsSectionCard(title = "学期与数据互通", shape = cardShape, border = cardBorder) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(enabled = !state.busy, onClick = onChooseSemester)
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("当前学期", fontSize = 14.5.sp, color = palette.textPrimary)
+                        Text(
+                            semesterLabel ?: "点击选择或拉取学校学期",
+                            fontSize = 12.sp,
+                            style = TabularNumberStyle,
+                            color = palette.primary,
+                        )
+                    }
+                    Icon(
+                        imageVector = AppIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = palette.textMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = palette.gridLine,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+
+                Text(
+                    "备份与互通（兼容纯血鸿蒙版 JSON）",
+                    fontSize = 12.sp,
+                    color = palette.textSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = onExportBackup,
+                        enabled = !state.busy && state.stored != null && !state.storageProblem,
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("导出备份") }
+                    FilledTonalButton(
+                        onClick = onRestoreBackup,
+                        enabled = !state.busy,
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("恢复备份") }
+                }
+            }
+
+            // Group 4: 版本与账号
+            SettingsSectionCard(title = "版本与账号", shape = cardShape, border = cardBorder) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("版本与更新", fontSize = 14.5.sp, color = palette.textPrimary)
+                        Text(
+                            "自动从国内加速节点与 GitHub 检测新版，覆盖安装保留全部课表数据。",
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            color = palette.textSecondary,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    if (remoteUpdate != null) {
+                        Surface(shape = CircleShape, color = palette.urgentBg) {
+                            Text(
+                                "新版 v${remoteUpdate.displayVersionName}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                style = TabularNumberStyle,
+                                color = palette.urgentText,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (updateController.isLocalPrerelease) palette.primaryContainer else palette.surfaceContainerLow,
+                        ) {
+                            Text(
+                                "v${updateController.localDisplayVersionName}",
+                                fontSize = 11.5.sp,
+                                fontWeight = if (updateController.isLocalPrerelease) FontWeight.SemiBold else FontWeight.Normal,
+                                style = TabularNumberStyle,
+                                color = if (updateController.isLocalPrerelease) palette.onPrimaryContainer else palette.textSecondary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = { updateController.triggerCheck(manual = true) },
+                        enabled = !updateController.checking,
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            when {
+                                updateController.checking -> "正在检查…"
+                                remoteUpdate != null -> "查看新版 v${remoteUpdate.displayVersionName}"
+                                else -> "检查更新"
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = { updateController.openUrl(AppUpdateChecker.GITHUB_RELEASES_LATEST_PAGE) },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("GitHub 发布页", maxLines = 1) }
+                }
+
+                if (updateController.isLocalPrerelease) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { showRollbackDialog = true },
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("回退至 v${AppUpdateChecker.STABLE_ROLLBACK_VERSION} 稳定版（含无损备份指引）")
+                    }
+                }
+
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = palette.gridLine,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+
+                OutlinedButton(
+                    onClick = onOpenPortal,
+                    enabled = !state.busy,
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("打开教务网页版核对") }
+
+                if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp), color = palette.primary)
+
+                Spacer(Modifier.height(8.dp))
+
+                OutlinedButton(
+                    onClick = onLogout,
+                    enabled = state.signedIn || state.vaultProblem,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.danger),
+                    border = BorderStroke(1.dp, palette.danger.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("退出当前账号") }
+            }
+
+            Spacer(Modifier.height(16.dp))
+        }
+
+        if (showRollbackDialog) {
+            val stableVersion = AppUpdateChecker.STABLE_ROLLBACK_VERSION
+            AlertDialog(
+                onDismissRequest = { showRollbackDialog = false },
+                shape = RoundedCornerShape(if (palette.isClassic) 22.dp else 28.dp),
+                containerColor = palette.surfaceContainerHigh,
+                icon = { Icon(AppIcons.Info, contentDescription = null, tint = palette.primary) },
+                title = {
+                    Text(
+                        "回退至 v$stableVersion 稳定版",
+                        fontWeight = FontWeight.SemiBold,
+                        style = TabularNumberStyle,
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            "你当前正在使用测试版（v${updateController.localDisplayVersionName}），提供两种回退方式：",
+                            fontSize = 13.sp,
+                            color = palette.textPrimary,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = palette.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("方式一：免卸载还原旧版外观", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = palette.primary)
+                                Text(
+                                    "直接在本页顶部「界面风格」选择「经典原版」，即可保留数据并立即恢复旧版配色、细边框课表与贴边底栏。",
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    color = palette.textSecondary,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = palette.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("方式二：彻底降级至 v$stableVersion 安装包", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = palette.primary)
+                                Text(
+                                    "受 Android 系统限制，高版本号无法直接覆盖降级安装。请按以下 3 步无损回退：\n" +
+                                        "1. 先点击下方「导出课表备份」保存本地 JSON；\n" +
+                                        "2. 下载 v$stableVersion 稳定版安装包，卸载当前测试版后再安装；\n" +
+                                        "3. 登录旧版并在设置中「恢复备份」，即可完整找回全部课表与个人调课。",
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    color = palette.textSecondary,
+                                )
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                showRollbackDialog = false
+                                onExportBackup()
+                            },
+                            enabled = !state.busy && state.stored != null && !state.storageProblem,
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("1. 先导出课表备份（推荐）") }
+                        Button(
+                            onClick = {
+                                showRollbackDialog = false
+                                updateController.openUrl(AppUpdateChecker.STABLE_ROLLBACK_MIRROR_APK_URL)
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primary,
+                                contentColor = palette.onPrimary,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("2. 下载 v$stableVersion 稳定版（国内加速）") }
+                        OutlinedButton(
+                            onClick = {
+                                showRollbackDialog = false
+                                updateController.openUrl(AppUpdateChecker.STABLE_ROLLBACK_RELEASE_PAGE)
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("备用：前往 v$stableVersion GitHub 页面") }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showRollbackDialog = false }) { Text("关闭") }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    shape: RoundedCornerShape,
+    border: BorderStroke?,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val palette = LocalAppPalette.current
+    Surface(
+        shape = shape,
+        color = palette.surface,
+        border = border,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.primary,
+                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+            )
+            content()
         }
     }
 }
@@ -929,17 +1929,18 @@ private fun LoginPage(model: SchoolViewModel, updateController: AppUpdateControl
     Box(
         Modifier
             .fillMaxSize()
-            .background(palette.bgPage)
+            .background(palette.background)
             .safeDrawingPadding()
             .imePadding(),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = palette.bgSurface,
-            border = BorderStroke(0.8.dp, palette.borderSubtle),
+            shape = RoundedCornerShape(if (palette.isClassic) 24.dp else 28.dp),
+            color = palette.surface,
+            shadowElevation = if (palette.isClassic) 0.dp else 2.dp,
+            border = if (palette.isClassic) BorderStroke(0.8.dp, palette.outlineVariant) else null,
             modifier = Modifier
-                .padding(horizontal = 24.dp, vertical = 20.dp)
+                .padding(horizontal = 20.dp, vertical = 20.dp)
                 .widthIn(max = 420.dp)
                 .fillMaxWidth(),
         ) {
@@ -947,32 +1948,40 @@ private fun LoginPage(model: SchoolViewModel, updateController: AppUpdateControl
                 Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 28.dp, vertical = 32.dp),
+                    .padding(horizontal = 26.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(
-                    Modifier
-                        .size(84.dp)
+                    modifier = Modifier
+                        .size(96.dp)
                         .clip(CircleShape)
-                        .background(Color.White)
-                        .border(0.8.dp, palette.borderSubtle, CircleShape)
-                        .padding(4.dp),
+                        .background(palette.primaryContainer.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_aust_logo),
-                        contentDescription = "安理课表",
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    Box(
+                        Modifier
+                            .size(80.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border(0.8.dp, palette.outlineVariant.copy(alpha = 0.5f), CircleShape)
+                            .padding(4.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_aust_logo),
+                            contentDescription = "安理课表",
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
                 Text("安理课表", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 Text(
                     "第三方开源课表工具（非官方）· 手机与平板双端自适应",
                     fontSize = 12.sp,
-                    color = palette.textMuted,
+                    color = palette.textSecondary,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 OutlinedTextField(
                     value = account,
                     onValueChange = { account = it },
@@ -1009,11 +2018,18 @@ private fun LoginPage(model: SchoolViewModel, updateController: AppUpdateControl
                 Button(
                     onClick = submit,
                     enabled = ready,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = if (palette.isClassic) RoundedCornerShape(14.dp) else CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.primary,
+                        contentColor = palette.onPrimary,
+                    ),
                 ) {
-                    Text(if (state.busy) "登录并同步中…" else "登录并同步课表", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (state.busy) "登录并同步中…" else "登录并同步课表",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    )
                 }
                 TextButton(
                     onClick = { context.startActivity(Intent(context, SchoolPortalActivity::class.java)) },
@@ -1029,32 +2045,42 @@ private fun LoginPage(model: SchoolViewModel, updateController: AppUpdateControl
                     Text(
                         when {
                             updateController.checking -> "正在检查新版本…"
-                            remote != null -> "发现新版本 v${remote.versionName} · 点击下载更新"
-                            else -> "当前版本 v${updateController.localVersionName} · 检查更新"
+                            remote != null -> "发现新版本 v${remote.displayVersionName} · 点击下载更新"
+                            else -> "当前版本 v${updateController.localDisplayVersionName} · 检查更新"
                         },
                         fontSize = 12.sp,
-                        color = if (remote != null) palette.accent else palette.textMuted,
+                        style = TabularNumberStyle,
+                        color = if (remote != null) palette.primary else palette.textMuted,
                     )
                 }
                 if (state.vaultProblem) {
                     TextButton(onClick = model::logout, enabled = !state.busy) { Text("重置登录") }
                 }
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.bgElevated,
-                    border = BorderStroke(0.6.dp, palette.borderSubtle),
+                    shape = RoundedCornerShape(if (palette.isClassic) 12.dp else 16.dp),
+                    color = palette.surfaceContainerLow,
+                    border = if (palette.isClassic) BorderStroke(0.6.dp, palette.outlineVariant) else null,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Text(
-                            "非官方第三方开源客户端说明",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.textPrimary,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = AppIcons.Info,
+                                contentDescription = null,
+                                tint = palette.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "非官方第三方开源客户端说明",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary,
+                            )
+                        }
                         Text(
                             "• 本软件为个人学习开源工具，非安徽理工大学官方应用。\n" +
                                 "• 零中转服务器：仅凭本人账号在本地直连学校系统，凭据经 Android Keystore 硬件加密存于本机。\n" +
@@ -1074,6 +2100,7 @@ private fun LoginPage(model: SchoolViewModel, updateController: AppUpdateControl
 private fun WeekTimeline(
     preview: WeekPreview,
     now: ZonedDateTime,
+    bottomClearance: Dp,
     onCourse: (SchoolCourse) -> Unit,
     onEdit: (SchoolCourse) -> Unit,
     modifier: Modifier,
@@ -1094,17 +2121,17 @@ private fun WeekTimeline(
     }
 
     CompositionLocalProvider(LocalDensity provides gridDensity) {
-        Column(modifier.fillMaxWidth().background(palette.bgPage)) {
+        Column(modifier.fillMaxWidth().background(palette.background)) {
             // Day-of-week header bar
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(palette.bgSurface)
-                    .padding(top = 4.dp, bottom = 5.dp, end = 4.dp),
+                    .background(palette.surface)
+                    .padding(top = 5.dp, bottom = 6.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
-                    Text("时间", fontSize = 9.sp, color = palette.textMuted)
+                    Text("时间", fontSize = 9.5.sp, color = palette.textMuted)
                 }
                 repeat(7) { day ->
                     val date = first.plusDays(day.toLong())
@@ -1117,43 +2144,49 @@ private fun WeekTimeline(
                             "周${"一二三四五六日"[date.dayOfWeek.value - 1]}",
                             fontSize = 10.sp,
                             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isToday) palette.accent else palette.textSecondary,
+                            color = if (isToday) palette.primary else palette.textSecondary,
                         )
                         Box(
                             Modifier
                                 .padding(top = 2.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isToday) palette.todayBg else Color.Transparent)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                .clip(if (palette.isClassic) RoundedCornerShape(10.dp) else CircleShape)
+                                .background(if (isToday) palette.primary else Color.Transparent)
+                                .padding(horizontal = 7.dp, vertical = 2.5.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 "${date.monthValue}/${date.dayOfMonth}",
                                 fontSize = 10.sp,
                                 lineHeight = 11.sp,
-                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                                style = TextStyle(
+                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                                style = TabularNumberStyle.copy(
                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                                     lineHeightStyle = LineHeightStyle(
                                         alignment = LineHeightStyle.Alignment.Center,
                                         trim = LineHeightStyle.Trim.Both,
                                     ),
                                 ),
-                                color = if (isToday) palette.todayText else palette.textMuted,
+                                color = if (isToday) palette.onPrimary else palette.textMuted,
                             )
                         }
                     }
                 }
             }
-            HorizontalDivider(thickness = 0.5.dp, color = palette.borderSubtle)
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = palette.outlineVariant.copy(alpha = if (palette.isClassic) 1f else 0.45f),
+            )
 
-            // Adaptive 08:00-22:00 full-day grid:
-            // - >= 500.dp height (phone portrait / tablet portrait): single-screen zero-scroll fit
-            // - < 500.dp height (tablet landscape / split-screen): auto verticalScroll with 540.dp comfort height
+            // Adaptive 08:00-22:00 full-day grid
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val needsScroll = maxHeight < MIN_COMFORT_GRID_HEIGHT
-                val gridCanvasHeight = if (needsScroll) SCROLL_COMFORT_GRID_HEIGHT else maxHeight
-                val scrollModifier = if (needsScroll) {
+                val metrics = computeTimelineGridMetrics(
+                    availableHeight = maxHeight,
+                    bottomClearance = bottomClearance,
+                    minComfortHeight = MIN_COMFORT_GRID_HEIGHT,
+                    scrollComfortHeight = SCROLL_COMFORT_GRID_HEIGHT,
+                )
+                val gridCanvasHeight = metrics.canvasHeight
+                val scrollModifier = if (metrics.needsScroll) {
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 } else {
                     Modifier.fillMaxSize()
@@ -1161,7 +2194,7 @@ private fun WeekTimeline(
                 val isWideCols = maxWidth >= 600.dp
                 val dayColWidth = ((maxWidth - 44.dp) / 7f).coerceAtLeast(1.dp)
 
-                Box(scrollModifier) {
+                Column(scrollModifier) {
                     val labelHeight = with(LocalDensity.current) { 18.sp.toDp() }
                     val topPad = 4.dp
                     val bottomPad = 8.dp
@@ -1189,6 +2222,7 @@ private fun WeekTimeline(
                                             "%02d:00".format(hour + 8),
                                             fontSize = 9.sp,
                                             lineHeight = 11.sp,
+                                            style = TabularNumberStyle,
                                             color = palette.textMuted,
                                         )
                                     }
@@ -1215,7 +2249,11 @@ private fun WeekTimeline(
                                     val course = placed.course
                                     val startFrac = timelineFraction(course.start.toSecondOfDay() / 60 - 480)
                                     val endFrac = timelineFraction(course.end.toSecondOfDay() / 60 - 480)
-                                    val token = courseColorFor(course.name, palette.isDark)
+                                    val token = courseColorFor(
+                                        course.name,
+                                        palette.isDark,
+                                        uiStyle = if (palette.isClassic) UI_STYLE_CLASSIC else UI_STYLE_M3,
+                                    )
                                     val blockH = (totalHeight * (endFrac - startFrac)).coerceAtLeast(24.dp)
                                     val roomLabel = course.rooms.firstOrNull().orEmpty()
                                     val isSplit = placed.columnCount > 1
@@ -1230,82 +2268,114 @@ private fun WeekTimeline(
                                             .fillMaxWidth()
                                     }
 
+                                    val blockCorner = RoundedCornerShape(
+                                        when {
+                                            palette.isClassic && isSplit -> 5.dp
+                                            palette.isClassic -> 7.dp
+                                            isSplit -> 6.dp
+                                            else -> 9.dp
+                                        },
+                                    )
+                                    val borderModifier = if (palette.isClassic && token.border != Color.Transparent) {
+                                        Modifier.border(0.75.dp, token.border, blockCorner)
+                                    } else {
+                                        Modifier
+                                    }
+
+                                    val lineQuota = courseCellLineQuota(
+                                        blockHeight = blockH,
+                                        isWideCols = isWideCols,
+                                        isSplit = isSplit,
+                                    )
+
                                     Box(
                                         positionModifier
                                             .height(blockH)
                                             .padding(
-                                                horizontal = if (isSplit) 0.75.dp else if (isWideCols) 3.dp else 1.5.dp,
-                                                vertical = 1.5.dp,
+                                                horizontal = if (isSplit) 1.dp else if (isWideCols) 3.dp else 1.5.dp,
+                                                vertical = 1.dp,
                                             )
-                                            .clip(RoundedCornerShape(if (isSplit) 5.dp else 7.dp))
+                                            .clip(blockCorner)
                                             .background(token.bg)
-                                            .border(0.75.dp, token.border, RoundedCornerShape(if (isSplit) 5.dp else 7.dp))
+                                            .then(borderModifier)
                                             .combinedClickable(
                                                 onClick = { onCourse(course) },
                                                 onLongClickLabel = "编辑这次上课",
                                                 onLongClick = { onEdit(course) },
                                             )
                                             .padding(
-                                                horizontal = if (isSplit) 2.dp else if (isWideCols) 5.dp else 3.dp,
-                                                vertical = 3.dp,
+                                                horizontal = if (isSplit) 2.dp else if (isWideCols) 5.5.dp else 3.dp,
+                                                vertical = if (isWideCols) 4.dp else 3.5.dp,
                                             ),
                                     ) {
-                                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Top) {
+                                        Column(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalArrangement = if (roomLabel.isNotBlank()) Arrangement.SpaceBetween else Arrangement.Top,
+                                        ) {
                                             Text(
                                                 course.name,
                                                 fontSize = when {
-                                                    isSplit && !isWideCols -> 8.2.sp
+                                                    isSplit && !isWideCols -> 8.5.sp
                                                     isSplit -> 10.sp
                                                     isWideCols -> 11.5.sp
-                                                    else -> 9.8.sp
+                                                    else -> 10.sp
                                                 },
-                                                lineHeight = when {
-                                                    isSplit && !isWideCols -> 9.8.sp
-                                                    isSplit -> 12.sp
-                                                    isWideCols -> 14.sp
-                                                    else -> 12.sp
-                                                },
-                                                fontWeight = FontWeight.SemiBold,
+                                                lineHeight = 1.15.em,
+                                                style = TextStyle(
+                                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                ),
+                                                fontWeight = FontWeight.Bold,
                                                 color = token.title,
-                                                maxLines = if (isSplit && !isWideCols) 4 else 3,
+                                                maxLines = lineQuota.titleMaxLines,
                                                 overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .weight(1f, fill = false),
                                             )
                                             if (roomLabel.isNotBlank()) {
                                                 Text(
-                                                    "@$roomLabel",
+                                                    roomLabel,
                                                     fontSize = when {
-                                                        isSplit && !isWideCols -> 7.2.sp
-                                                        isSplit -> 8.8.sp
+                                                        isSplit && !isWideCols -> 7.5.sp
+                                                        isSplit -> 9.sp
                                                         isWideCols -> 10.sp
-                                                        else -> 8.4.sp
+                                                        else -> 8.8.sp
                                                     },
-                                                    lineHeight = when {
-                                                        isSplit && !isWideCols -> 8.8.sp
-                                                        isSplit -> 10.5.sp
-                                                        isWideCols -> 12.sp
-                                                        else -> 10.5.sp
-                                                    },
-                                                    color = token.meta,
-                                                    maxLines = if (isSplit && !isWideCols) 1 else 2,
+                                                    lineHeight = 1.15.em,
+                                                    style = TextStyle(
+                                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                    ),
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = token.title.copy(alpha = if (palette.isDark) 0.90f else 0.85f),
+                                                    maxLines = lineQuota.roomMaxLines,
                                                     overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.padding(top = 1.5.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(top = 2.dp),
                                                 )
                                             }
                                         }
 
                                         if (course.manual || course.localId != null) {
+                                            val tagBg = when {
+                                                palette.isClassic -> token.border
+                                                palette.isDark -> Color.Black.copy(alpha = 0.35f)
+                                                else -> Color.White.copy(alpha = 0.65f)
+                                            }
                                             Box(
                                                 Modifier
                                                     .align(Alignment.TopEnd)
-                                                    .clip(RoundedCornerShape(3.dp))
-                                                    .background(token.border)
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(tagBg)
                                                     .padding(horizontal = 3.dp, vertical = 0.5.dp),
                                             ) {
                                                 Text(
                                                     if (course.manual) "自" else "调",
-                                                    fontSize = 7.5.sp,
-                                                    lineHeight = 8.5.sp,
+                                                    fontSize = 8.sp,
+                                                    lineHeight = 9.sp,
+                                                    style = TextStyle(
+                                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                    ),
                                                     fontWeight = FontWeight.Bold,
                                                     color = token.title,
                                                 )
@@ -1314,7 +2384,7 @@ private fun WeekTimeline(
                                     }
                                 }
 
-                                // Real-time red dot + horizontal current-time pointer (#EF4444)
+                                // Real-time current-time pointer
                                 if (isToday && showNowLine) {
                                     Row(
                                         modifier = Modifier
@@ -1326,18 +2396,21 @@ private fun WeekTimeline(
                                             Modifier
                                                 .size(6.dp)
                                                 .clip(CircleShape)
-                                                .background(palette.nowLine),
+                                                .background(palette.nowPointer),
                                         )
                                         Box(
                                             Modifier
                                                 .weight(1f)
                                                 .height(1.6.dp)
-                                                .background(palette.nowLine),
+                                                .background(palette.nowPointer),
                                         )
                                     }
                                 }
                             }
                         }
+                    }
+                    if (metrics.bottomSpacer > 0.dp) {
+                        Spacer(Modifier.height(metrics.bottomSpacer))
                     }
                 }
             }

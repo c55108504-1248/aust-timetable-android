@@ -15,14 +15,20 @@ class AppUpdateCheckerTest {
         assertTrue("version.json must exist at repository root", repoJson.exists())
 
         val info = AppUpdateChecker.parseVersionManifest(repoJson.readText(Charsets.UTF_8))
-        assertEquals(24, info.versionCode)
-        assertEquals("2.0.4", info.versionName)
-        assertFalse(info.isNewerThan(24, "2.0.4"))
+        assertEquals(25, info.versionCode)
+        assertEquals("2.1.0", info.versionName)
+        assertEquals("2.1.0-beta.1", info.displayVersionName)
+        assertTrue(info.isPrerelease)
+        assertFalse(info.isNewerThan(25, "2.1.0"))
+        assertTrue(info.isNewerThan(24, "2.0.4"))
         assertTrue(info.isNewerThan(23, "2.0.3"))
-        assertTrue(info.isMandatoryFor(22))
+        // Prerelease updates must never be mandatory so users can freely opt out.
+        assertFalse(info.isMandatoryFor(22))
         assertFalse(info.isMandatoryFor(23))
         assertFalse(info.isMandatoryFor(24))
         assertTrue(info.primaryDownloadUrl.startsWith("https://"))
+        assertEquals("2.0.4", info.rollbackVersionName)
+        assertTrue(info.rollbackDownloadUrl.contains("v2.0.4"))
     }
 
     @Test

@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -25,7 +26,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,9 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -131,6 +132,7 @@ private class AndroidScanBridge(private val onStartScan: () -> Unit) {
 internal fun SecondClassTab(
     visible: Boolean,
     modifier: Modifier = Modifier,
+    bottomClearance: Dp = 0.dp,
 ) {
     val palette = LocalAppPalette.current
     val context = LocalContext.current
@@ -243,6 +245,12 @@ internal fun SecondClassTab(
                         loading = false
                     }
                 }
+
+                override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                    problem = "第二课堂页面渲染异常，请点击刷新重试"
+                    loading = false
+                    return true
+                }
             }
             loadUrl(SECOND_CLASS_URL)
         }.also { webViewRef = it }
@@ -258,94 +266,68 @@ internal fun SecondClassTab(
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxSize().background(palette.bgPage)) {
+    BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
         val isWideScreen = maxWidth >= 600.dp
 
         Column(Modifier.fillMaxSize()) {
-            // Top toolbar
+            // Compact M3 Top Toolbar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(palette.bgSurface)
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .defaultMinSize(minHeight = 48.dp)
+                    .background(if (palette.isClassic) palette.surface else palette.surfaceContainerLow)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "‹",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = palette.textPrimary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            if (persistentWebView.canGoBack()) {
-                                persistentWebView.goBack()
-                            }
+                M3HeaderIconButton(
+                    icon = AppIcons.ArrowBack,
+                    contentDescription = "网页返回",
+                    onClick = {
+                        if (persistentWebView.canGoBack()) {
+                            persistentWebView.goBack()
                         }
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    },
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(2.dp))
                 Column(Modifier.weight(1f)) {
                     Text("第二课堂", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                    Text("win.9xueqi.com · 已桥接原生长焦扫码", fontSize = 10.sp, color = palette.textMuted)
+                    Text("win.9xueqi.com · 已桥接原生长焦扫码", fontSize = 10.5.sp, color = palette.textSecondary)
                 }
 
                 if (isWideScreen) {
-                    Surface(
+                    M3TonalPillButton(
+                        label = if (wideModeOnTablet) "适屏" else "宽屏",
                         onClick = { wideModeOnTablet = !wideModeOnTablet },
-                        shape = RoundedCornerShape(9.dp),
-                        color = palette.bgElevated,
-                    ) {
-                        Text(
-                            if (wideModeOnTablet) "适屏" else "宽屏",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = palette.textSecondary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
+                    )
                     Spacer(Modifier.width(6.dp))
                 }
 
-                Surface(
+                M3PrimaryPillButton(
+                    label = if (scanning) "扫码中…" else "原生扫码",
+                    leadingIcon = AppIcons.QrCodeScanner,
                     onClick = { triggerPageScanOrNative() },
-                    shape = RoundedCornerShape(9.dp),
-                    color = palette.accent,
-                ) {
-                    Text(
-                        if (scanning) "扫码中…" else "原生扫码",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                Surface(
+                )
+                Spacer(Modifier.width(2.dp))
+                M3HeaderIconButton(
+                    icon = AppIcons.Refresh,
+                    contentDescription = "刷新第二课堂",
                     onClick = {
                         problem = ""
                         loading = true
                         persistentWebView.reload()
                     },
-                    shape = RoundedCornerShape(9.dp),
-                    color = palette.bgElevated,
-                ) {
-                    Text(
-                        "刷新",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = palette.textPrimary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
+                )
             }
-            HorizontalDivider(thickness = 0.5.dp, color = palette.borderSubtle)
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = palette.outlineVariant.copy(alpha = if (palette.isClassic) 1f else 0.45f),
+            )
 
             if (loading && progress < 100) {
                 LinearProgressIndicator(
                     progress = { progress / 100f },
-                    color = palette.accent,
-                    trackColor = palette.bgElevated,
+                    color = palette.primary,
+                    trackColor = palette.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth().height(2.5.dp),
                 )
             }
@@ -354,18 +336,18 @@ internal fun SecondClassTab(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(palette.dangerSoft)
+                        .background(palette.urgentBg)
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(problem, fontSize = 12.sp, color = palette.danger, modifier = Modifier.weight(1f))
+                    Text(problem, fontSize = 12.sp, color = palette.urgentText, modifier = Modifier.weight(1f))
                     Text(
                         "重试",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = palette.accent,
+                        color = palette.primary,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 problem = ""
                                 loading = true
@@ -379,7 +361,10 @@ internal fun SecondClassTab(
             // On tablets (>= 600.dp), constrain WebView width to 540.dp centered by default so
             // win.9xueqi.com's `clientWidth / 720 * 20` rem script doesn't inflate mobile icons.
             Box(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(bottom = bottomClearance),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 val frameModifier = if (isWideScreen && !wideModeOnTablet) {
@@ -391,15 +376,18 @@ internal fun SecondClassTab(
                     Modifier.fillMaxSize()
                 }
                 Surface(
-                    shape = if (isWideScreen && !wideModeOnTablet) RoundedCornerShape(14.dp) else RoundedCornerShape(0.dp),
-                    border = if (isWideScreen && !wideModeOnTablet) BorderStroke(0.8.dp, palette.borderSubtle) else null,
-                    color = palette.bgSurface,
+                    shape = if (isWideScreen && !wideModeOnTablet) RoundedCornerShape(18.dp) else RoundedCornerShape(0.dp),
+                    border = if (isWideScreen && !wideModeOnTablet) BorderStroke(0.8.dp, palette.outlineVariant) else null,
+                    color = palette.surface,
                     modifier = frameModifier,
                 ) {
                     AndroidView(
                         factory = { persistentWebView },
                         update = { view ->
-                            view.visibility = if (visible) android.view.View.VISIBLE else android.view.View.GONE
+                            val targetVisibility = if (visible) android.view.View.VISIBLE else android.view.View.GONE
+                            if (view.visibility != targetVisibility) {
+                                view.visibility = targetVisibility
+                            }
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
