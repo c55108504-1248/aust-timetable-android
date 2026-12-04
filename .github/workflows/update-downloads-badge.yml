@@ -1,0 +1,84 @@
+name: Update Downloads Badge
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  release:
+    types: [published, edited, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-downloads-badge
+  cancel-in-progress: false
+
+jobs:
+  update-badge:
+    name: Update downloads badge JSON
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+
+      - name: Calculate total downloads and generate downloads.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          BASELINE=$(jq -e '.baseline | if type == "number" and . >= 0 and floor == . then . else error("baseline must be a non-negative integer") end' .github/downloads-baseline.json)
+
+          RAW_COUNTS=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select(.draft | not) | .assets[]?.download_count')
+
+          API_DOWNLOADS=$(printf '%s\n' "$RAW_COUNTS" | awk '{sum += $1} END {printf "%.0f\n", sum + 0}')
+          TOTAL_DOWNLOADS=$((API_DOWNLOADS + BASELINE))
+
+          echo "Current API downloads (all non-draft releases): ${API_DOWNLOADS}"
+          echo "Archived baseline downloads: ${BASELINE}"
+          echo "Total downloads: ${TOTAL_DOWNLOADS}"
+
+          jq -n \
+            --arg message "$TOTAL_DOWNLOADS" \
+            '{
+              schemaVersion: 1,
+              label: "downloads",
+              message: $message,
+              color: "brightgreen"
+            }' > "${RUNNER_TEMP}/downloads.json"
+
+          echo "TOTAL_DOWNLOADS=${TOTAL_DOWNLOADS}" >> "${GITHUB_ENV}"
+
+      - name: Publish downloads.json to orphan badges branch
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin badges >/dev/null 2>&1; then
+            git fetch --depth=1 origin badges
+            git checkout -B badges FETCH_HEAD
+
+            if [ -f downloads.json ] && cmp -s "${RUNNER_TEMP}/downloads.json" downloads.json; then
+              echo "downloads.json has not changed (${TOTAL_DOWNLOADS}); skipping commit and push."
+              exit 0
+            fi
+
+            COMMIT_MSG="chore(badges): update download count to ${TOTAL_DOWNLOADS}"
+          else
+            git checkout --orphan badges
+            git rm -rf --ignore-unmatch . >/dev/null
+            git clean -fd >/dev/null
+            COMMIT_MSG="chore(badges): initialize download count (${TOTAL_DOWNLOADS})"
+          fi
+
+          cp "${RUNNER_TEMP}/downloads.json" downloads.json
+          git add downloads.json
+          git commit -m "$COMMIT_MSG"
+          git push -u origin badges

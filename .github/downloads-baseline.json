@@ -1,0 +1,11 @@
+{
+  "_note": "历史归档下载量基数配置（工作流读取 baseline 字段）。默认 150 来自已删除的 v2.1.0-beta.1；以后若再次清理旧 Release，请将删除前的下载量直接累加到 baseline，并在 archivedReleases 中记录备查。",
+  "baseline": 150,
+  "archivedReleases": [
+    {
+      "tag": "v2.1.0-beta.1",
+      "downloads": 150,
+      "note": "已删除的历史预发布版本，补回其总下载量计数"
+    }
+  ]
+}

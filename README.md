@@ -7,7 +7,7 @@
 <p align="center">Android 8.0+ · Kotlin · Jetpack Compose · Room · CameraX + ML Kit · MIT</p>
 <p align="center">
   <a href="https://github.com/c55108504-1248/aust-timetable-android/releases/latest"><img src="https://img.shields.io/github/v/release/c55108504-1248/aust-timetable-android?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=blue" alt="Latest Release"></a>
-  <a href="https://github.com/c55108504-1248/aust-timetable-android/releases"><img src="https://img.shields.io/github/downloads/c55108504-1248/aust-timetable-android/total?label=APK%E6%80%BB%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen" alt="GitHub Downloads"></a>
+  <a href="https://github.com/c55108504-1248/aust-timetable-android/releases"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/c55108504-1248/aust-timetable-android/badges/downloads.json&label=APK%E6%80%BB%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen" alt="GitHub Downloads"></a>
   <a href="https://github.com/c55108504-1248/aust-timetable-android/stargazers"><img src="https://img.shields.io/github/stars/c55108504-1248/aust-timetable-android?label=Stars&color=yellow" alt="GitHub Stars"></a>
 </p>
 
