@@ -1,19 +1,32 @@
 package cn.aust.mytimetable
 
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import cn.aust.mytimetable.expressive.DEFAULT_EXPRESSIVE_DYNAMIC_COLOR
+import cn.aust.mytimetable.expressive.ExpressiveThemeRoot
+import cn.aust.mytimetable.expressive.UI_STYLE_EXPRESSIVE
+import cn.aust.mytimetable.expressive.expressivePalette
+import cn.aust.mytimetable.expressive.expressivePaletteFromScheme
 import kotlin.math.abs
 
 internal const val UI_STYLE_M3 = "m3"
@@ -238,13 +251,25 @@ private val ClassicDarkCourseColors = listOf(
 val LocalAppPalette = staticCompositionLocalOf { M3LightPalette }
 
 internal fun resolveAppPalette(isDark: Boolean, uiStyle: String = UI_STYLE_M3): AppPalette = when {
+    // 第三个独立风格：Material 3 Expressive（流光实验版）。
+    // 只加分支，原 m3 / classic 两条判定与配色对象一个字都没动。
+    uiStyle == UI_STYLE_EXPRESSIVE -> expressivePalette(isDark = isDark)
     uiStyle == UI_STYLE_CLASSIC && isDark -> ClassicDarkPalette
     uiStyle == UI_STYLE_CLASSIC -> ClassicLightPalette
     isDark -> M3DarkPalette
     else -> M3LightPalette
 }
 
-fun courseColorFor(courseName: String, isDark: Boolean, uiStyle: String = UI_STYLE_M3): CourseColorToken {
+fun courseColorFor(
+    courseName: String,
+    isDark: Boolean,
+    uiStyle: String = UI_STYLE_M3,
+    overrideIndex: Int? = null,
+): CourseColorToken {
+    // 用户给这门课指定过颜色 → 直接用自定义色板里的色相生成，深浅主题各自适配。
+    if (overrideIndex != null) {
+        CourseColorChoices.getOrNull(overrideIndex)?.let { return courseColorChoiceToken(it, isDark) }
+    }
     var hash = 0
     for (ch in courseName) {
         hash = ((hash shl 5) - hash) + ch.code
@@ -259,14 +284,41 @@ fun courseColorFor(courseName: String, isDark: Boolean, uiStyle: String = UI_STY
     return list[idx]
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun TimetableTheme(
     mode: String = "system",
     uiStyle: String = UI_STYLE_M3,
+    expressiveDynamicColor: Boolean = DEFAULT_EXPRESSIVE_DYNAMIC_COLOR,
+    colorPreset: String = DEFAULT_COLOR_PRESET,
     content: @Composable () -> Unit,
 ) {
     val dark = mode == "dark" || (mode == "system" && isSystemInDarkTheme())
-    val palette = resolveAppPalette(isDark = dark, uiStyle = uiStyle)
+
+    // ---- Material 3 Expressive：预设色板 / Material You 壁纸动态取色 ----
+    // 优先级：手选预设 > 壁纸动态取色（开关开启且 Android 12+）> 官方 expressiveLightColorScheme > 品牌深色板。
+    // 原「Material 3 现代」「经典原版」永远走 resolveAppPalette + 既有 light/darkColorScheme，行为零变化。
+    val context = LocalContext.current
+    val preset = colorPresetById(colorPreset)
+    val expressiveScheme: ColorScheme? = remember(uiStyle, dark, expressiveDynamicColor, preset.id) {
+        when {
+            uiStyle != UI_STYLE_EXPRESSIVE -> null
+            !preset.isDynamic -> presetColorScheme(preset, dark)
+            expressiveDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && colorPreset == "dynamic" ->
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            !dark -> expressiveLightColorScheme()
+            else -> null
+        }
+    }
+
+    // 动态取色生效时必须同步派生 AppPalette，否则课表背景/网格线/文字层次会停在旧色板。
+    val palette = if (expressiveScheme != null) {
+        expressivePaletteFromScheme(expressiveScheme, isDark = dark)
+    } else {
+        resolveAppPalette(isDark = dark, uiStyle = uiStyle)
+    }
     val activity = LocalActivity.current as? ComponentActivity
     SideEffect {
         activity?.enableEdgeToEdge(
@@ -282,7 +334,7 @@ internal fun TimetableTheme(
             },
         )
     }
-    val colorScheme = if (dark) {
+    val brandScheme = if (dark) {
         darkColorScheme(
             primary = palette.primary,
             onPrimary = palette.onPrimary,
@@ -339,7 +391,15 @@ internal fun TimetableTheme(
             onErrorContainer = palette.urgentText,
         )
     }
+    // 动态取色 / 官方 Expressive 色板优先；否则完全沿用既有品牌色板。
+    val colorScheme = expressiveScheme ?: brandScheme
     CompositionLocalProvider(LocalAppPalette provides palette) {
-        MaterialTheme(colorScheme = colorScheme, content = content)
+        // 第三个独立风格才走 Expressive 主题根（注入 MotionScheme.expressive()）；
+        // 原 m3 / classic 仍走完全相同的 MaterialTheme，行为零变化。
+        if (uiStyle == UI_STYLE_EXPRESSIVE) {
+            ExpressiveThemeRoot(colorScheme = colorScheme, content = content)
+        } else {
+            MaterialTheme(colorScheme = colorScheme, content = content)
+        }
     }
 }

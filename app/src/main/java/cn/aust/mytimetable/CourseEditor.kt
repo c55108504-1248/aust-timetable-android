@@ -55,9 +55,18 @@ internal fun CourseEditor(
     var discard by remember { mutableStateOf(false) }
     var timePicker by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
 
+    val colorEditor = LocalCourseColorEditor.current
+    val colorOverrides = LocalCourseColorOverrides.current
+    val initialColorIndex = remember(original?.name, colorOverrides) {
+        original?.name?.let { colorOverrides[it] }
+    }
+    var selectedColorIndex by remember(original?.name) { mutableStateOf(initialColorIndex) }
+    var colorDirty by remember(original?.name) { mutableStateOf(false) }
+
     val dirty = name != (original?.name ?: "") ||
         teacher != (original?.teachers?.joinToString("、") ?: "") ||
         notes != (original?.notes ?: "") ||
+        colorDirty ||
         slots != listOf(
             ScheduleSlot(
                 original?.let { semester.weekAt(it.date)?.let(::setOf) } ?: emptySet(),
@@ -86,7 +95,16 @@ internal fun CourseEditor(
             } else {
                 expanded
             }
-            onSave(courses, delete) { failure -> if (failure == null) onDismiss() else error = failure }
+            onSave(courses, delete) { failure ->
+                if (failure == null) {
+                    if (!delete && colorDirty) {
+                        colorEditor(name.trim(), selectedColorIndex)
+                    }
+                    onDismiss()
+                } else {
+                    error = failure
+                }
+            }
         } catch (e: SchoolFailure) {
             error = e.message
         }
@@ -193,7 +211,41 @@ internal fun CourseEditor(
                             }
                         }
 
-                        // Section 2: 上课安排
+                        // Section 2: 课程颜色（纯展示层：按课程名存首选项，不写数据库、不进备份）
+                        Surface(
+                            shape = cardShape,
+                            color = palette.surface,
+                            border = cardBorder,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    "课程颜色",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.primary,
+                                )
+                                Text(
+                                    "按课程名生效：这门课在所有周次一起换色；「自动」= 继续按课名哈希分配。",
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
+                                    color = palette.textSecondary,
+                                )
+                                CourseColorPickerRow(
+                                    courseName = name.ifBlank { "新课程" },
+                                    currentIndex = selectedColorIndex,
+                                    onPick = { picked ->
+                                        selectedColorIndex = picked
+                                        colorDirty = picked != initialColorIndex
+                                    },
+                                )
+                            }
+                        }
+
+                        // Section 3: 上课安排
                         slots.forEachIndexed { index, slot ->
                             Surface(
                                 shape = cardShape,

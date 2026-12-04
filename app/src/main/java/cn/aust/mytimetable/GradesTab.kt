@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package cn.aust.mytimetable
 
 import androidx.compose.animation.AnimatedVisibility
@@ -31,12 +33,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +56,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.aust.mytimetable.expressive.ExpressiveSegmentedItem
+import cn.aust.mytimetable.expressive.ExpressiveType
+import cn.aust.mytimetable.expressive.UI_STYLE_EXPRESSIVE
+import cn.aust.mytimetable.expressive.expressiveGradeShapeIsPremium
 import cn.aust.mytimetable.school.CourseGradeItem
 import cn.aust.mytimetable.school.GradeReport
 import cn.aust.mytimetable.school.SemesterGradeGroup
@@ -62,8 +72,10 @@ internal fun GradesTab(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     bottomClearance: Dp = 0.dp,
+    uiStyle: String = UI_STYLE_M3,
 ) {
     val palette = LocalAppPalette.current
+    val expressive = uiStyle == UI_STYLE_EXPRESSIVE
     var selectedSemesterId by remember { mutableStateOf("ALL") }
     var expandedKey by remember { mutableStateOf("") }
 
@@ -186,13 +198,13 @@ internal fun GradesTab(
                                 end = 16.dp,
                                 bottom = 14.dp + bottomClearance,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (expressive) 2.dp else 10.dp),
                         ) {
                             item(key = "hero") {
                                 Surface(
                                     shape = RoundedCornerShape(if (palette.isClassic) 16.dp else 28.dp),
                                     color = heroBg,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = if (expressive) 8.dp else 0.dp),
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
@@ -206,10 +218,14 @@ internal fun GradesTab(
                                             )
                                             Text(
                                                 heroGp,
-                                                fontSize = 38.sp,
-                                                lineHeight = 42.sp,
+                                                fontSize = if (expressive) 44.sp else 38.sp,
+                                                lineHeight = if (expressive) 48.sp else 42.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                style = TabularNumberStyle,
+                                                style = if (expressive) {
+                                                    ExpressiveType.display.merge(TabularNumberStyle)
+                                                } else {
+                                                    TabularNumberStyle
+                                                },
                                                 color = heroFg,
                                                 modifier = Modifier.padding(top = 4.dp),
                                             )
@@ -236,6 +252,7 @@ internal fun GradesTab(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .padding(bottom = if (expressive) 6.dp else 0.dp)
                                         .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -259,14 +276,19 @@ internal fun GradesTab(
                             } else {
                                 displayedGroups.forEach { group ->
                                     item(key = "hdr_${group.semesterId}") {
-                                        SemesterSectionHeader(group)
+                                        SemesterSectionHeader(
+                                            group = group,
+                                            modifier = if (expressive) Modifier.padding(top = 10.dp, bottom = 4.dp) else Modifier,
+                                        )
                                     }
                                     if (useTwoColumns) {
                                         val pairs = group.lessons.chunked(2)
                                         items(pairs.size, key = { idx -> "row_${group.semesterId}_$idx" }) { idx ->
                                             val rowItems = pairs[idx]
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(bottom = if (expressive) 6.dp else 0.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             ) {
                                                 rowItems.forEach { item ->
@@ -276,6 +298,9 @@ internal fun GradesTab(
                                                         expanded = expandedKey == cardKey,
                                                         onToggle = { expandedKey = if (expandedKey == cardKey) "" else cardKey },
                                                         modifier = Modifier.weight(1f),
+                                                        index = 0,
+                                                        count = 1,
+                                                        uiStyle = uiStyle,
                                                     )
                                                 }
                                                 if (rowItems.size == 1) {
@@ -295,6 +320,9 @@ internal fun GradesTab(
                                                 expanded = expandedKey == cardKey,
                                                 onToggle = { expandedKey = if (expandedKey == cardKey) "" else cardKey },
                                                 modifier = Modifier.fillMaxWidth(),
+                                                index = idx,
+                                                count = group.lessons.size,
+                                                uiStyle = uiStyle,
                                             )
                                         }
                                     }
@@ -380,10 +408,10 @@ private fun GradeFilterChip(label: String, selected: Boolean, onClick: () -> Uni
 }
 
 @Composable
-private fun SemesterSectionHeader(group: SemesterGradeGroup) {
+private fun SemesterSectionHeader(group: SemesterGradeGroup, modifier: Modifier = Modifier) {
     val palette = LocalAppPalette.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp, start = 4.dp, end = 4.dp),
+        modifier = modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp, start = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -409,8 +437,24 @@ private fun CourseGradeCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    index: Int = 0,
+    count: Int = 1,
+    uiStyle: String = UI_STYLE_M3,
 ) {
     val palette = LocalAppPalette.current
+    if (uiStyle == UI_STYLE_EXPRESSIVE) {
+        // Pixel 分段卡片：同组课程上下相接，外侧 24dp、内侧 4dp，按压圆角弹性鼓起。
+        ExpressiveSegmentedItem(
+            index = index,
+            count = count,
+            onClick = onToggle,
+            selectedContainerColor = palette.surfaceContainerLow,
+            containerColor = palette.surfaceContainerLow,
+            modifier = modifier,
+            content = { GradeCardBody(item = item, expanded = expanded, expressive = true) },
+        )
+        return
+    }
     Surface(
         onClick = onToggle,
         shape = RoundedCornerShape(if (palette.isClassic) 12.dp else 20.dp),
@@ -418,26 +462,41 @@ private fun CourseGradeCard(
         border = if (palette.isClassic) BorderStroke(0.6.dp, palette.outlineVariant) else null,
         modifier = modifier,
     ) {
-        Column(Modifier.fillMaxWidth().padding(15.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        item.courseName,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "学分 ${item.courseCredit}  ·  绩点 ${item.courseGp}" +
-                            if (item.subGrades.isNotEmpty()) "  ·  点击展开分项" else "",
-                        fontSize = 11.5.sp,
-                        style = TabularNumberStyle,
-                        color = palette.textSecondary,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
+        GradeCardBody(item = item, expanded = expanded, expressive = false)
+    }
+}
+
+/** 成绩卡片正文（Expressive 与原版共用，保证两套皮肤数据与结构完全一致）。 */
+@Composable
+private fun GradeCardBody(
+    item: CourseGradeItem,
+    expanded: Boolean,
+    expressive: Boolean,
+) {
+    val palette = LocalAppPalette.current
+    Column(Modifier.fillMaxWidth().padding(if (expressive) 2.dp else 15.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    item.courseName,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "学分 ${item.courseCredit}  ·  绩点 ${item.courseGp}" +
+                        if (item.subGrades.isNotEmpty()) "  ·  点击展开分项" else "",
+                    fontSize = 11.5.sp,
+                    style = TabularNumberStyle,
+                    color = palette.textSecondary,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            if (expressive) {
+                ExpressiveGradeBadge(item = item)
+            } else {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = if (item.passed) palette.freeBg else palette.urgentBg,
@@ -457,52 +516,94 @@ private fun CourseGradeCard(
                     }
                 }
             }
-            AnimatedVisibility(
-                visible = expanded && item.subGrades.isNotEmpty(),
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
+        }
+        AnimatedVisibility(
+            visible = expanded && item.subGrades.isNotEmpty(),
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item.subGrades.chunked(3).forEach { rowSubs ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            rowSubs.forEach { sub ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = palette.surfaceContainerLow,
-                                    modifier = Modifier.weight(1f),
+                item.subGrades.chunked(3).forEach { rowSubs ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowSubs.forEach { sub ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = palette.surfaceContainerLow,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            sub.type,
-                                            fontSize = 10.5.sp,
-                                            color = palette.textMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            sub.scoreText,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            style = TabularNumberStyle,
-                                            color = if (sub.passed) palette.textPrimary else palette.danger,
-                                        )
-                                    }
+                                    Text(
+                                        sub.type,
+                                        fontSize = 10.5.sp,
+                                        color = palette.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        sub.scoreText,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        style = TabularNumberStyle,
+                                        color = if (sub.passed) palette.textPrimary else palette.danger,
+                                    )
                                 }
                             }
-                            repeat(3 - rowSubs.size) { Spacer(Modifier.weight(1f)) }
                         }
+                        repeat(3 - rowSubs.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Expressive 分数徽章：官方 `MaterialShapes` 异形（优秀 `Cookie9Sided`，其余 `Cookie7Sided`）。
+ *
+ * 颜色全部取 `colorScheme`：优秀用 `primaryContainer`，普通用 `secondaryContainer`。
+ */
+@Composable
+private fun ExpressiveGradeBadge(item: CourseGradeItem) {
+    val palette = LocalAppPalette.current
+    val score = remember(item.scoreText) {
+        item.scoreText.filter { it.isDigit() || it == '.' }.toFloatOrNull()
+    }
+    val premium = score != null && expressiveGradeShapeIsPremium(score)
+    val polygon = if (premium) MaterialShapes.Cookie9Sided else MaterialShapes.Cookie7Sided
+    val shape = polygon.toShape()
+    val container = when {
+        !item.passed -> MaterialTheme.colorScheme.errorContainer
+        premium -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val content = when {
+        !item.passed -> MaterialTheme.colorScheme.onErrorContainer
+        premium -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> palette.onSecondaryContainer
+    }
+    Box(
+        modifier = Modifier
+            .size(if (premium) 52.dp else 46.dp)
+            .clip(shape)
+            .background(container),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            item.scoreText,
+            fontSize = if (item.scoreText.length > 4) 12.sp else 15.sp,
+            fontWeight = FontWeight.Bold,
+            style = TabularNumberStyle,
+            color = content,
+            maxLines = 1,
+        )
     }
 }

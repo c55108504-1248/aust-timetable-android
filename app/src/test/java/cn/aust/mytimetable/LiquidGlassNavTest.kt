@@ -77,11 +77,12 @@ class LiquidGlassNavTest {
         assertTrue(supportsLiveBlur(sdkInt = 31, isVirtualized = false))
         assertTrue(supportsLiveBlur(sdkInt = 37, isVirtualized = false))
 
-        // Out-of-the-box default is false so M3 Expressive solid capsule is used first
+        // Out-of-the-box default enables live blur & AGSL glow on safe native Android 12+/13+ devices,
+        // while staying disabled on virtualized containers (DroiTong) and pre-Android 12.
         assertFalse(defaultLiveBlurEnabled(sdkInt = 34, isVirtualized = true))
         assertFalse(defaultLiveBlurEnabled(sdkInt = 30, isVirtualized = false))
-        assertFalse(defaultLiveBlurEnabled(sdkInt = 31, isVirtualized = false))
-        assertFalse(defaultLiveBlurEnabled(sdkInt = 37, isVirtualized = false))
+        assertTrue(defaultLiveBlurEnabled(sdkInt = 31, isVirtualized = false))
+        assertTrue(defaultLiveBlurEnabled(sdkInt = 37, isVirtualized = false))
     }
 
     @Test

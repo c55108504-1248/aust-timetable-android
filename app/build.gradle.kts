@@ -13,8 +13,8 @@ android {
         applicationId = "cn.aust.mytimetable"
         minSdk = 26
         targetSdk = 37
-        versionCode = 25
-        versionName = "2.1.0-beta.1"
+        versionCode = 29
+        versionName = "2.1.0-beta.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -71,10 +71,17 @@ ksp {
 }
 
 dependencies {
+    // Material 3 Expressive（流光实验版）需要 1.5.0 才有的 HorizontalFloatingToolbar /
+    // LinearWavyProgressIndicator / MaterialExpressiveTheme，因此显式钉 material3:1.5.0。
+    // 不升 BOM：BOM 2026.11.01 会把 foundation/ui 顶到 1.13.0，而 1.13.0 的 AAR 元数据要求
+    // compileSdk >= 37.1（当前工程与设备只装到 android-37.0），会直接中断 checkDebugAarMetadata。
+    // 因此保留 BOM 2025.08.01 提供其余 compose 坐标，只用这一行把 material3 及其传递的
+    // compose 1.12.0（material3:1.5.0 的 POM 最低要求）解出来，版本自洽且不动 compileSdk。
+    // haze 仍锁死 1.7.1（第三方坐标，不在 compose BOM 约束表内）。
     implementation(platform("androidx.compose:compose-bom:2025.08.01"))
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("dev.chrisbanes.haze:haze:1.7.1")
     implementation("com.google.code.gson:gson:2.11.0")

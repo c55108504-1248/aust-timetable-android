@@ -126,13 +126,13 @@ internal fun supportsLiveBlur(
 ): Boolean = sdkInt >= Build.VERSION_CODES.S && !isVirtualized
 
 /**
- * Out-of-the-box default uses the solid M3 Expressive floating capsule; users on supported devices
- * can opt into live blur in Settings.
+ * Out-of-the-box default enables live Haze blur & AGSL shaders on supported native Android 12+/13+
+ * devices, while automatically disabling them on Android < 12 or virtualized containers (DroiTong).
  */
 internal fun defaultLiveBlurEnabled(
     sdkInt: Int = Build.VERSION.SDK_INT,
     isVirtualized: Boolean = isVirtualizedAndroidContainer,
-): Boolean = false && supportsLiveBlur(sdkInt = sdkInt, isVirtualized = isVirtualized)
+): Boolean = supportsLiveBlur(sdkInt = sdkInt, isVirtualized = isVirtualized)
 
 internal enum class LiquidGlassRenderTier {
     /** Android 13+ (API 33+): Haze hardware blur + AGSL RuntimeShader capsule refraction/glow. */
@@ -220,18 +220,25 @@ internal data class TimelineGridMetrics(
     val bottomSpacer: Dp,
 )
 
+/**
+ * 课表网格「一屏看完全天 08:00—21:00」的判定。
+ *
+ * 关键点：只要扣掉底栏避让后仍有 [minComfortHeight] 的可视高度，就不滚动——
+ * 画布直接等于可视高度，晚课（19:20—21:00）落在避让区上方，不会再被悬浮胶囊压住。
+ * 只有屏幕实在太矮（横屏、分屏、小屏机）才退回滚动，并保留避让 Spacer。
+ */
 internal fun computeTimelineGridMetrics(
     availableHeight: Dp,
     bottomClearance: Dp,
-    minComfortHeight: Dp,
-    scrollComfortHeight: Dp,
+    minComfortHeight: Dp = 380.dp,
+    scrollComfortHeight: Dp = 540.dp,
 ): TimelineGridMetrics {
     val effectiveHeight = (availableHeight - bottomClearance).coerceAtLeast(120.dp)
     val needsScroll = effectiveHeight < minComfortHeight
     return if (needsScroll) {
         TimelineGridMetrics(
             needsScroll = true,
-            canvasHeight = scrollComfortHeight,
+            canvasHeight = maxOf(scrollComfortHeight, minComfortHeight),
             bottomSpacer = bottomClearance,
         )
     } else {

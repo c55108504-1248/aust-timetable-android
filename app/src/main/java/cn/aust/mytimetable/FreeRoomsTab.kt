@@ -29,6 +29,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +79,15 @@ private val SlotFilters = listOf(
     SlotFilterOption("U910", "9-10节空闲", listOf(8, 9)),
 )
 
+/**
+ * 空教室查询页。
+ *
+ * 版式要点（本轮重做）：
+ * 1. **整页只有一个 LazyColumn**，标题、日期、校区、楼栋、节次、搜索框全部是列表项，
+ *    手指在教室卡片上下拖时，头部会跟着一起滑走，一屏能多露出 3—4 间教室；
+ * 2. 头部高度按「一屏 2 行 chip + 1 行搜索」压到最紧，副标题与图例合并成一行；
+ * 3. 格子配色不再占一整行，收进搜索框右侧的图标下拉，选完即生效。
+ */
 @Composable
 internal fun FreeRoomsTab(
     campuses: List<CampusItem>,
@@ -92,8 +103,12 @@ internal fun FreeRoomsTab(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     bottomClearance: Dp = 0.dp,
+    roomColorTheme: String = DEFAULT_ROOM_COLOR_THEME,
+    onSelectRoomColorTheme: (String) -> Unit = {},
 ) {
     val palette = LocalAppPalette.current
+    val roomTheme = roomColorThemeById(roomColorTheme)
+    val roomColors = resolveRoomColors(roomTheme, palette)
     val focusManager = LocalFocusManager.current
     var slotFilterId by remember { mutableStateOf("ALL") }
     var roomSearch by remember { mutableStateOf("") }
@@ -121,277 +136,326 @@ internal fun FreeRoomsTab(
         else -> "${selectedDate.format(DateTimeFormatter.ofPattern("M.d"))} 周${"一二三四五六日"[selectedDate.dayOfWeek.value - 1]}"
     }
 
-    Column(modifier.fillMaxSize().background(palette.background)) {
-        // Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(palette.surface)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    BoxWithConstraints(modifier.fillMaxSize().background(palette.background)) {
+        val useTwoColumns = maxWidth >= 720.dp
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 960.dp).fillMaxSize().align(Alignment.TopCenter),
+            contentPadding = PaddingValues(bottom = 6.dp + bottomClearance),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("空教室查询", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                Text(
-                    if (palette.isClassic) {
-                        "绿格为空闲自习 · 蓝格为已占用（第1—10/12节）"
-                    } else {
-                        "绿格为空闲可自习 · 灰格为已占用（第 1—10/12 节）"
-                    },
-                    fontSize = 11.5.sp,
-                    color = palette.textSecondary,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            M3TonalPillButton(
-                label = if (loading) "查询中…" else "刷新",
-                leadingIcon = AppIcons.Refresh,
-                enabled = !loading,
-                onClick = onRefresh,
-            )
-        }
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = palette.outlineVariant.copy(alpha = if (palette.isClassic) 1f else 0.45f),
-        )
-
-        // Filters panel
-        Box(
-            modifier = Modifier.fillMaxWidth().background(palette.surface),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 960.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // M3 Segmented Pill Date Control
-                Surface(
-                    shape = CircleShape,
-                    color = palette.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth().height(40.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize().padding(3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .clickable { onSelectDate(selectedDate.minusDays(1)) }
-                                .padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = AppIcons.ChevronLeft,
-                                    contentDescription = "前一天",
-                                    tint = palette.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text("前一天", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.primary)
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .shadow(
-                                    elevation = if (palette.isDark) 2.dp else 1.dp,
-                                    shape = CircleShape,
-                                    clip = false,
-                                )
-                                .clip(CircleShape)
-                                .background(palette.surface)
-                                .clickable { onSelectDate(today) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "$selectedDate · $dateLabel",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                style = TabularNumberStyle,
-                                color = palette.textPrimary,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .clickable { onSelectDate(selectedDate.plusDays(1)) }
-                                .padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("后一天", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.primary)
-                                Icon(
-                                    imageVector = AppIcons.ChevronRight,
-                                    contentDescription = "后一天",
-                                    tint = palette.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Campus FilterChips
-                if (campuses.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        campuses.forEach { campus ->
-                            RoomFilterChip(
-                                label = campus.name,
-                                selected = campus.id == selectedCampusId,
-                                onClick = { onSelectCampus(campus.id) },
-                            )
-                        }
-                    }
-                }
-
-                // Building FilterChips
-                if (buildings.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        buildings.forEach { building ->
-                            RoomFilterChip(
-                                label = building.name,
-                                selected = building.id == selectedBuildingId,
-                                onClick = { onSelectBuilding(building.id) },
-                            )
-                        }
-                    }
-                }
-
-                // Time slot FilterChips (free accent when selected)
+            item(key = "title") {
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.surface)
+                        .padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SlotFilters.forEach { opt ->
-                        RoomFilterChip(
-                            label = opt.label,
-                            selected = slotFilterId == opt.id,
-                            selectedBg = if (opt.id == "ALL") palette.secondaryContainer else palette.freeBg,
-                            selectedFg = if (opt.id == "ALL") palette.onSecondaryContainer else palette.freeText,
-                            onClick = { slotFilterId = opt.id },
-                        )
-                    }
+                    Text(
+                        "空教室查询",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    M3TonalPillButton(
+                        label = if (loading) "查询中…" else "刷新",
+                        leadingIcon = AppIcons.Refresh,
+                        enabled = !loading,
+                        onClick = onRefresh,
+                    )
                 }
+            }
 
-                // M3 Docked Search Bar
-                Surface(
-                    shape = CircleShape,
-                    color = palette.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
+            item(key = "filters") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.surface)
+                        .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    // 日期：前一天 / 当天 / 后一天，36dp 胶囊
+                    Surface(
+                        shape = CircleShape,
+                        color = palette.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth().height(36.dp),
                     ) {
-                        Icon(
-                            imageVector = AppIcons.Search,
-                            contentDescription = null,
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Box(
-                            modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.CenterStart,
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (roomSearch.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .clickable { onSelectDate(selectedDate.minusDays(1)) }
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = AppIcons.ChevronLeft,
+                                        contentDescription = "前一天",
+                                        tint = palette.primary,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                    Text("前一天", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = palette.primary)
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .shadow(
+                                        elevation = if (palette.isDark) 2.dp else 1.dp,
+                                        shape = CircleShape,
+                                        clip = false,
+                                    )
+                                    .clip(CircleShape)
+                                    .background(palette.surface)
+                                    .clickable { onSelectDate(today) },
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Text(
-                                    "筛选教室号（例如 204、B301）",
-                                    fontSize = 13.5.sp,
-                                    color = palette.textMuted,
+                                    "$selectedDate · $dateLabel",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = TabularNumberStyle,
+                                    color = palette.textPrimary,
+                                    textAlign = TextAlign.Center,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            BasicTextField(
-                                value = roomSearch,
-                                onValueChange = { roomSearch = it },
-                                singleLine = true,
-                                cursorBrush = SolidColor(palette.primary),
-                                textStyle = TabularNumberStyle.copy(
-                                    fontSize = 14.sp,
-                                    color = palette.textPrimary,
-                                ),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                                modifier = Modifier.fillMaxWidth(),
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .clickable { onSelectDate(selectedDate.plusDays(1)) }
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("后一天", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = palette.primary)
+                                    Icon(
+                                        imageVector = AppIcons.ChevronRight,
+                                        contentDescription = "后一天",
+                                        tint = palette.primary,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (campuses.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            campuses.forEach { campus ->
+                                RoomFilterChip(
+                                    label = campus.name,
+                                    selected = campus.id == selectedCampusId,
+                                    onClick = { onSelectCampus(campus.id) },
+                                )
+                            }
+                        }
+                    }
+
+                    if (buildings.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            buildings.forEach { building ->
+                                RoomFilterChip(
+                                    label = building.name,
+                                    selected = building.id == selectedBuildingId,
+                                    onClick = { onSelectBuilding(building.id) },
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        SlotFilters.forEach { opt ->
+                            RoomFilterChip(
+                                label = opt.label,
+                                selected = slotFilterId == opt.id,
+                                selectedBg = if (opt.id == "ALL") palette.secondaryContainer else roomColors.freeBg,
+                                selectedFg = if (opt.id == "ALL") palette.onSecondaryContainer else roomColors.freeText,
+                                onClick = { slotFilterId = opt.id },
                             )
                         }
-                        if (roomSearch.isNotEmpty()) {
-                            IconButton(
-                                onClick = { roomSearch = "" },
-                                modifier = Modifier.size(32.dp),
+                    }
+
+                    // 搜索框 + 右侧「格子配色」下拉（原来单独占一整行的色板收进来了）
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = palette.surfaceContainerHigh,
+                            modifier = Modifier.weight(1f).height(42.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
-                                    imageVector = AppIcons.Close,
-                                    contentDescription = "清空搜索",
+                                    imageVector = AppIcons.Search,
+                                    contentDescription = null,
                                     tint = palette.textSecondary,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(17.dp),
                                 )
+                                Spacer(Modifier.width(9.dp))
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (roomSearch.isEmpty()) {
+                                        Text(
+                                            "筛选教室号（204、B301）",
+                                            fontSize = 13.sp,
+                                            color = palette.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = roomSearch,
+                                        onValueChange = { roomSearch = it },
+                                        singleLine = true,
+                                        cursorBrush = SolidColor(palette.primary),
+                                        textStyle = TabularNumberStyle.copy(
+                                            fontSize = 13.5.sp,
+                                            color = palette.textPrimary,
+                                        ),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (roomSearch.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { roomSearch = "" },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Close,
+                                            contentDescription = "清空搜索",
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
+
+                        RoomColorMenu(
+                            roomTheme = roomTheme,
+                            roomColors = roomColors,
+                            palette = palette,
+                            onSelect = onSelectRoomColorTheme,
+                        )
                     }
                 }
             }
-        }
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = palette.outlineVariant.copy(alpha = if (palette.isClassic) 1f else 0.45f),
-        )
 
-        if (!error.isNullOrBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(palette.urgentBg)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(error, color = palette.urgentText, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Text(
-                    "重试",
-                    color = palette.primary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
+            val buildingName = buildings.firstOrNull { it.id == selectedBuildingId }?.name.orEmpty()
+            stickyHeader(key = "summary") {
+                Column(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = !loading) { onRefresh() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+                        .fillMaxWidth()
+                        .background(palette.background),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LegendDot(roomColors.freeBg, roomColors.freeText, "空闲")
+                        Spacer(Modifier.width(10.dp))
+                        LegendDot(roomColors.occupiedBg, roomColors.occupiedText, "占用")
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            listOfNotNull(
+                                buildingName.takeIf { it.isNotBlank() },
+                                dateLabel,
+                            ).joinToString(" · "),
+                            fontSize = 11.sp,
+                            style = TabularNumberStyle,
+                            color = palette.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            if (occupancy == null) "" else "共 ${filteredRooms.size} 间",
+                            fontSize = 11.5.sp,
+                            style = TabularNumberStyle,
+                            color = palette.textSecondary,
+                        )
+                    }
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = palette.outlineVariant.copy(alpha = 0.35f),
+                    )
+                }
             }
-        }
 
-        // Results
-        when {
-            loading -> {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(modifier = Modifier.size(34.dp), color = palette.primary, strokeWidth = 3.dp)
-                        Spacer(Modifier.height(10.dp))
-                        Text("正在查询教室占用情况…", fontSize = 13.sp, color = palette.textSecondary)
+            if (!error.isNullOrBlank()) {
+                item(key = "error") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.urgentBg)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(error, color = palette.urgentText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(
+                            "重试",
+                            color = palette.primary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = !loading) { onRefresh() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
                     }
                 }
             }
-            campuses.isEmpty() -> {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+
+            when {
+                loading -> item(key = "loading") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(32.dp), color = palette.primary, strokeWidth = 3.dp)
+                        Spacer(Modifier.height(10.dp))
+                        Text("正在查询教室占用情况…", fontSize = 12.5.sp, color = palette.textSecondary)
+                    }
+                }
+
+                campuses.isEmpty() -> item(key = "no_campus") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Text("尚未加载教学楼列表", fontSize = 15.sp, color = palette.textPrimary)
                         Spacer(Modifier.height(14.dp))
                         Button(
@@ -406,59 +470,128 @@ internal fun FreeRoomsTab(
                         }
                     }
                 }
-            }
-            filteredRooms.isEmpty() -> {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+
+                filteredRooms.isEmpty() -> item(key = "empty") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Text("当前筛选条件下没有符合的教室", fontSize = 14.sp, color = palette.textMuted)
                         Spacer(Modifier.height(6.dp))
                         Text("可尝试切换其他教学楼或放宽节次条件", fontSize = 12.sp, color = palette.textMuted)
                     }
                 }
-            }
-            else -> {
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    val useTwoColumns = maxWidth >= 720.dp
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                        LazyColumn(
-                            modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 14.dp,
-                                top = 10.dp,
-                                end = 14.dp,
-                                bottom = 10.dp + bottomClearance,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+
+                useTwoColumns -> {
+                    val pairs = filteredRooms.chunked(2)
+                    items(pairs.size, key = { idx -> "pair_$idx" }) { idx ->
+                        val pair = pairs[idx]
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            item(key = "count") {
-                                Text(
-                                    "共匹配 ${filteredRooms.size} 间教室",
-                                    fontSize = 12.sp,
-                                    style = TabularNumberStyle,
-                                    color = palette.textSecondary,
-                                    modifier = Modifier.padding(horizontal = 4.dp),
-                                )
+                            pair.forEach { room ->
+                                RoomOccupancyCard(room, occupancy?.maxUnit ?: 10, roomColors, Modifier.weight(1f))
                             }
-                            if (useTwoColumns) {
-                                val pairs = filteredRooms.chunked(2)
-                                items(pairs.size, key = { idx -> "pair_$idx" }) { idx ->
-                                    val pair = pairs[idx]
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        pair.forEach { room ->
-                                            RoomOccupancyCard(room, occupancy?.maxUnit ?: 10, Modifier.weight(1f))
-                                        }
-                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            } else {
-                                items(filteredRooms.size, key = { idx -> "${filteredRooms[idx].buildingName}_${filteredRooms[idx].roomName}_$idx" }) { idx ->
-                                    RoomOccupancyCard(filteredRooms[idx], occupancy?.maxUnit ?: 10, Modifier.fillMaxWidth())
-                                }
-                            }
-                            item(key = "bottom") { Spacer(Modifier.height(16.dp)) }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
+
+                else -> items(
+                    filteredRooms.size,
+                    key = { idx -> "${filteredRooms[idx].buildingName}_${filteredRooms[idx].roomName}_$idx" },
+                ) { idx ->
+                    RoomOccupancyCard(
+                        filteredRooms[idx],
+                        occupancy?.maxUnit ?: 10,
+                        roomColors,
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            item(key = "bottom") { Spacer(Modifier.height(10.dp)) }
+        }
+    }
+}
+
+/** 图例：小色块 + 名称，让「哪格能用」不用猜。 */
+@Composable
+private fun LegendDot(background: Color, content: Color, label: String) {
+    val palette = LocalAppPalette.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(width = 16.dp, height = 12.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(background),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("1", fontSize = 7.sp, fontWeight = FontWeight.Bold, color = content)
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(label, fontSize = 11.sp, color = palette.textSecondary)
+    }
+}
+
+/** 搜索框右侧的「格子配色」下拉：色板不再单独占一行。 */
+@Composable
+private fun RoomColorMenu(
+    roomTheme: RoomColorTheme,
+    roomColors: RoomColors,
+    palette: AppPalette,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            onClick = { expanded = true },
+            shape = CircleShape,
+            color = palette.surfaceContainerHigh,
+            modifier = Modifier.size(42.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = AppIcons.GridView,
+                    contentDescription = "格子配色",
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(19.dp),
+                )
+                // 右下角两个小色点，直接提示当前这套配色
+                Row(
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(roomColors.freeBg))
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(roomColors.occupiedBg))
+                }
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            RoomColorThemes.forEach { theme ->
+                val colors = resolveRoomColors(theme, palette)
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Box(Modifier.size(11.dp).clip(RoundedCornerShape(3.dp)).background(colors.freeBg))
+                                Box(Modifier.size(11.dp).clip(RoundedCornerShape(3.dp)).background(colors.occupiedBg))
+                            }
+                            Spacer(Modifier.width(9.dp))
+                            Text(
+                                theme.title,
+                                fontSize = 13.sp,
+                                fontWeight = if (theme.id == roomTheme.id) FontWeight.Bold else FontWeight.Normal,
+                                color = if (theme.id == roomTheme.id) palette.primary else palette.textPrimary,
+                            )
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(theme.id)
+                    },
+                )
             }
         }
     }
@@ -497,7 +630,7 @@ private fun RoomFilterChip(
         } else {
             null
         },
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(9.dp),
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = bg,
             selectedLabelColor = fg,
@@ -515,22 +648,27 @@ private fun RoomFilterChip(
 }
 
 @Composable
-private fun RoomOccupancyCard(room: ClassroomOccupancy, maxUnit: Int, modifier: Modifier = Modifier) {
+private fun RoomOccupancyCard(
+    room: ClassroomOccupancy,
+    maxUnit: Int,
+    colors: RoomColors,
+    modifier: Modifier = Modifier,
+) {
     val palette = LocalAppPalette.current
     val unitLimit = maxOf(room.occupyUnits.size, maxUnit.coerceIn(1, 14)).coerceAtMost(14)
     val units = List(unitLimit) { idx -> if (idx < room.occupyUnits.size) room.occupyUnits[idx] else false }
 
     Surface(
-        shape = RoundedCornerShape(if (palette.isClassic) 12.dp else 20.dp),
+        shape = RoundedCornerShape(if (palette.isClassic) 10.dp else 16.dp),
         color = palette.surface,
         border = if (palette.isClassic) BorderStroke(0.6.dp, palette.outlineVariant) else null,
         modifier = modifier,
     ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     room.roomName,
-                    fontSize = 15.5.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
                     style = TabularNumberStyle,
                     color = palette.textPrimary,
@@ -544,31 +682,32 @@ private fun RoomOccupancyCard(room: ClassroomOccupancy, maxUnit: Int, modifier: 
                 }
                 Text(
                     text = meta,
-                    fontSize = 11.5.sp,
+                    fontSize = 11.sp,
                     style = TabularNumberStyle,
                     color = palette.textSecondary,
+                    maxLines = 1,
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(7.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(3.5.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 units.forEachIndexed { idx, occupied ->
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(26.dp)
-                            .clip(RoundedCornerShape(if (palette.isClassic) 5.dp else 7.dp))
-                            .background(if (occupied) palette.occupiedBg else palette.freeBg),
+                            .height(23.dp)
+                            .clip(RoundedCornerShape(if (palette.isClassic) 4.dp else 6.dp))
+                            .background(if (occupied) colors.occupiedBg else colors.freeBg),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             "${idx + 1}",
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = if (occupied) FontWeight.Normal else FontWeight.Bold,
                             style = TabularNumberStyle,
-                            color = if (occupied) palette.occupiedText else palette.freeText,
+                            color = if (occupied) colors.occupiedText else colors.freeText,
                         )
                     }
                 }

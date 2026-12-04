@@ -9,15 +9,29 @@ import org.junit.Test
 
 class TimelineScaleTest {
     @Test fun endpointsAndLunchCompression() {
-        assertEquals(0f, timelineFraction(0), 0.00001f)
-        assertEquals(1f, timelineFraction(840), 0.00001f)
-        val hour = timelineFraction(60)
-        assertEquals(hour * 1.3f, timelineFraction(360) - timelineFraction(240), 0.00001f)
-        assertEquals(hour, timelineFraction(420) - timelineFraction(360), 0.00001f)
+        // 入参是「当天第几分钟」：08:00 = 480 为顶线，21:00 = 1260 为底线
+        assertEquals(0f, timelineFraction(480), 0.00001f)
+        assertEquals(1f, timelineFraction(1260), 0.00001f)
+        // 超出 21:00 的极端课程时间被夹在底线，不越界
+        assertEquals(1f, timelineFraction(1320), 0.00001f)
+        val hour = timelineFraction(540) - timelineFraction(480)
+        // 12:00—14:00 午休压缩为 0.35 小时高
+        assertEquals(hour * 0.35f * 2f, timelineFraction(840) - timelineFraction(720), 0.00001f)
+        assertEquals(hour, timelineFraction(900) - timelineFraction(840), 0.00001f)
+        // 上午四个整点等距：9:00 / 10:00 / 11:00 / 12:00 都落在自己的线上
+        assertEquals(hour * 3f, timelineFraction(720) - timelineFraction(540), 0.00001f)
     }
     @Test fun everyMinuteRemainsVisibleAndOrderedIncludingLunchCrossingCourses() {
-        for (minute in 0 until 840) assertTrue(timelineFraction(minute + 1) > timelineFraction(minute))
-        assertEquals((timelineFraction(240) + timelineFraction(360)) / 2, timelineFraction(300), 0.00001f)
+        for (minute in 480 until 1260) assertTrue(timelineFraction(minute + 1) > timelineFraction(minute))
+        assertEquals((timelineFraction(720) + timelineFraction(840)) / 2, timelineFraction(780), 0.00001f)
+        // 晚课 19:20—21:00 完整落在画布内
+        assertTrue(timelineFraction(19 * 60 + 20) < 1f)
+        assertEquals(1f, timelineFraction(21 * 60), 0.00001f)
+        // 刻度表覆盖 08:00—21:00 且不含落在压缩午休带里的 13:00
+        assertEquals(13, TIMELINE_HOUR_LABELS.size)
+        assertEquals(8, TIMELINE_HOUR_LABELS.first())
+        assertEquals(21, TIMELINE_HOUR_LABELS.last())
+        assertFalse(TIMELINE_HOUR_LABELS.contains(13))
     }
     @Test fun nonOverlappingCoursesStayFullWidthAndOverlappingCoursesSplitSideBySide() {
         val date = LocalDate.parse("2026-10-15")
@@ -53,5 +67,27 @@ class TimelineScaleTest {
         val tablet = courseCellLineQuota(blockHeight = 65.dp, isWideCols = true, isSplit = false)
         assertEquals(3, tablet.titleMaxLines)
         assertEquals(2, tablet.roomMaxLines)
+    }
+
+    @Test fun timelineExtendsToTwentyTwoWhenLateEveningCourseOrLateHourPresent() {
+        val date = LocalDate.parse("2026-10-15")
+        val normal = SchoolCourse("c1", "模拟电子技术", date, LocalTime.of(19, 20), LocalTime.of(21, 0), listOf("王"), emptyList())
+        val latePe = SchoolCourse("c2", "体育保健（3）", date, LocalTime.of(19, 20), LocalTime.of(21, 55), listOf("李"), emptyList())
+
+        // 常规课程止于 21:00 → 保持 08:00—21:00 紧凑画布
+        assertEquals(TIMELINE_END_MINUTES, resolveTimelineEndMinutes(listOf(normal), nowMinutes = 14 * 60))
+        assertEquals(13, timelineHourLabels(TIMELINE_END_MINUTES).size)
+
+        // 存在 19:20—21:55 课程 → 自动延展至 22:00，21:00 之后不被裁掉
+        val extendedEnd = resolveTimelineEndMinutes(listOf(normal, latePe), nowMinutes = 14 * 60)
+        assertEquals(TIMELINE_EXTENDED_END_MINUTES, extendedEnd)
+        val labels = timelineHourLabels(extendedEnd)
+        assertEquals(14, labels.size)
+        assertEquals(22, labels.last())
+        assertTrue(timelineFraction(21 * 60 + 55, extendedEnd) in 0.95f..0.999f)
+        assertEquals(1f, timelineFraction(22 * 60, extendedEnd), 0.00001f)
+
+        // 当前时刻位于 21:00—22:00 之间 → 同样延展以显示实时红线
+        assertEquals(TIMELINE_EXTENDED_END_MINUTES, resolveTimelineEndMinutes(listOf(normal), nowMinutes = 21 * 60 + 25))
     }
 }

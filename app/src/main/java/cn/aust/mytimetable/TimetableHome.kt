@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package cn.aust.mytimetable
 
 import android.content.Context
@@ -67,6 +69,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+// ---- Material 3 Expressive（官方风实验版）独立子包：仅在 uiStyle == UI_STYLE_EXPRESSIVE 时参与渲染 ----
+import cn.aust.mytimetable.expressive.DEFAULT_EXPRESSIVE_DYNAMIC_COLOR
+import cn.aust.mytimetable.expressive.DEFAULT_UI_STYLE
+import cn.aust.mytimetable.expressive.ExpressiveActionItem
+import cn.aust.mytimetable.expressive.ExpressiveChoiceItem
+import cn.aust.mytimetable.expressive.ExpressiveCollapsedNavDot
+import cn.aust.mytimetable.expressive.ExpressiveMotion
+import cn.aust.mytimetable.expressive.ExpressiveNavDock
+import cn.aust.mytimetable.expressive.ExpressiveNavItem
+import cn.aust.mytimetable.expressive.ExpressiveNavigationRail
+import cn.aust.mytimetable.expressive.ExpressivePresetItem
+import cn.aust.mytimetable.expressive.ExpressiveSegmentedGroup
+import cn.aust.mytimetable.expressive.ExpressiveSwitchItem
+import cn.aust.mytimetable.expressive.ExpressiveTimetablePage
+import cn.aust.mytimetable.expressive.PREF_EXPRESSIVE_DEFAULT_APPLIED
+import cn.aust.mytimetable.expressive.PREF_EXPRESSIVE_DYNAMIC_COLOR
+import cn.aust.mytimetable.expressive.UI_STYLE_EXPRESSIVE
+import cn.aust.mytimetable.expressive.expressiveNavBottomClearance
+import cn.aust.mytimetable.expressive.expressiveTimetableClearance
+import cn.aust.mytimetable.expressive.expressiveTimelineGridMetrics
+import cn.aust.mytimetable.expressive.shouldUseExpressiveFloatingNav
+import cn.aust.mytimetable.expressive.supportsDynamicColor
 import cn.aust.mytimetable.school.SchoolCourse
 import cn.aust.mytimetable.school.SchoolViewModel
 import cn.aust.mytimetable.school.WeekPreview
@@ -94,24 +118,81 @@ private enum class AppTab(
     SECOND_CLASS("二课", AppIcons.SecondClassOutlined, AppIcons.SecondClassFilled),
 }
 
-private val MIN_COMFORT_GRID_HEIGHT = 500.dp
+// 「一屏看完 08:00—21:00」的门槛：扣掉底栏避让后只要还有 380dp，就压进一屏不再滚动。
+// 旧值 500dp 会把常见手机（含悬浮胶囊）逼进滚动模式，导致 19:20—21:00 晚课被胶囊压住。
+private val MIN_COMFORT_GRID_HEIGHT = 380.dp
 private val SCROLL_COMFORT_GRID_HEIGHT = 540.dp
+
+/** 时间轴整点刻度数：08:00—21:00 的 13 个整点（13:00 落在压缩后的午休带里不画）。 */
+internal val TIMELINE_HOUR_MARKS: Int get() = TIMELINE_HOUR_LABELS.size
 
 @Composable
 fun TimetableHome(model: SchoolViewModel) {
     val prefs = LocalContext.current.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     var mode by rememberSaveable { mutableStateOf(prefs.getString("mode", "system") ?: "system") }
-    var uiStyle by rememberSaveable { mutableStateOf(prefs.getString("ui_style", UI_STYLE_M3) ?: UI_STYLE_M3) }
+    var uiStyle by rememberSaveable {
+        // 新测试版本把 Expressive 定为默认风格：老安装的 ui_style 早已写成 "m3"，
+        // 单纯改默认值对它们无效，所以首次运行本版本做一次迁移。
+        // 只有「存的仍是旧默认值 m3」才切换；用户手动选过 classic、或已迁移过，则原样保留。
+        val stored = prefs.getString("ui_style", DEFAULT_UI_STYLE) ?: DEFAULT_UI_STYLE
+        if (!prefs.getBoolean(PREF_EXPRESSIVE_DEFAULT_APPLIED, false)) {
+            val next = if (stored == UI_STYLE_M3) DEFAULT_UI_STYLE else stored
+            prefs.edit()
+                .putString("ui_style", next)
+                .putBoolean(PREF_EXPRESSIVE_DEFAULT_APPLIED, true)
+                .apply()
+            mutableStateOf(next)
+        } else {
+            mutableStateOf(stored)
+        }
+    }
     var navStyle by rememberSaveable { mutableStateOf(prefs.getString("nav_style", NAV_STYLE_AUTO) ?: NAV_STYLE_AUTO) }
+    // Material You 壁纸动态取色：独立的 appearance 首选项，默认开启（不进入备份白名单）。
+    var expressiveDynamicColor by rememberSaveable {
+        mutableStateOf(
+            prefs.getBoolean(PREF_EXPRESSIVE_DYNAMIC_COLOR, DEFAULT_EXPRESSIVE_DYNAMIC_COLOR),
+        )
+    }
     var liveBlur by rememberSaveable {
         val defaultBlur = defaultLiveBlurEnabled()
         mutableStateOf(
             if (prefs.contains("live_blur")) prefs.getBoolean("live_blur", defaultBlur) else defaultBlur,
         )
     }
+    // 主题预设配色（仅 Expressive 生效；原两套皮肤仍走各自固定色板）
+    var colorPreset by rememberSaveable {
+        mutableStateOf(prefs.getString(PREF_COLOR_PRESET, DEFAULT_COLOR_PRESET) ?: DEFAULT_COLOR_PRESET)
+    }
+    // 课表字号倍率（三套皮肤通用，纯显示层）
+    var timetableFontScale by rememberSaveable {
+        mutableFloatStateOf(
+            snapTimetableFontScale(prefs.getFloat(PREF_TIMETABLE_FONT_SCALE, DEFAULT_TIMETABLE_FONT_SCALE)),
+        )
+    }
+    // 空教室「空闲 / 占用」配色主题（三套皮肤通用）
+    var roomColorTheme by rememberSaveable {
+        mutableStateOf(
+            prefs.getString(PREF_ROOM_COLOR_THEME, DEFAULT_ROOM_COLOR_THEME) ?: DEFAULT_ROOM_COLOR_THEME,
+        )
+    }
+    // 每门课的自定义颜色（按课程名，纯展示层，不写数据库、不进备份）
+    var courseColorOverrides by remember { mutableStateOf(loadCourseColorOverrides(prefs)) }
     val state = model.state
     val updateController = rememberAppUpdateController()
-    TimetableTheme(mode = mode, uiStyle = uiStyle) {
+    CompositionLocalProvider(
+        LocalTimetableFontScale provides timetableFontScale,
+        LocalCourseColorOverrides provides courseColorOverrides,
+        LocalCourseColorEditor provides { courseName, choiceIndex ->
+            saveCourseColorOverride(prefs, courseName, choiceIndex)
+            courseColorOverrides = loadCourseColorOverrides(prefs)
+        },
+    ) {
+    TimetableTheme(
+        mode = mode,
+        uiStyle = uiStyle,
+        expressiveDynamicColor = expressiveDynamicColor,
+        colorPreset = colorPreset,
+    ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize()) {
                 if (!state.initialized) {
@@ -143,11 +224,33 @@ fun TimetableHome(model: SchoolViewModel) {
                             liveBlur = enabled
                             prefs.edit().putBoolean("live_blur", enabled).apply()
                         },
+                        expressiveDynamicColor = expressiveDynamicColor,
+                        changeExpressiveDynamicColor = { enabled ->
+                            expressiveDynamicColor = enabled
+                            prefs.edit().putBoolean(PREF_EXPRESSIVE_DYNAMIC_COLOR, enabled).apply()
+                        },
+                        colorPreset = colorPreset,
+                        changeColorPreset = { value ->
+                            colorPreset = value
+                            prefs.edit().putString(PREF_COLOR_PRESET, value).apply()
+                        },
+                        timetableFontScale = timetableFontScale,
+                        changeTimetableFontScale = { value ->
+                            val snapped = snapTimetableFontScale(value)
+                            timetableFontScale = snapped
+                            prefs.edit().putFloat(PREF_TIMETABLE_FONT_SCALE, snapped).apply()
+                        },
+                        roomColorTheme = roomColorTheme,
+                        changeRoomColorTheme = { value ->
+                            roomColorTheme = value
+                            prefs.edit().putString(PREF_ROOM_COLOR_THEME, value).apply()
+                        },
                     ) else LoginPage(model, updateController)
                 }
                 AppUpdateOverlays(updateController)
             }
         }
+    }
     }
 }
 
@@ -164,6 +267,14 @@ private fun SignedInWorkspace(
     changeUiStyle: (String) -> Unit,
     changeNavStyle: (String) -> Unit,
     changeLiveBlur: (Boolean) -> Unit,
+    expressiveDynamicColor: Boolean,
+    changeExpressiveDynamicColor: (Boolean) -> Unit,
+    colorPreset: String,
+    changeColorPreset: (String) -> Unit,
+    timetableFontScale: Float,
+    changeTimetableFontScale: (Float) -> Unit,
+    roomColorTheme: String,
+    changeRoomColorTheme: (String) -> Unit,
 ) {
     val palette = LocalAppPalette.current
     val context = LocalContext.current
@@ -272,11 +383,20 @@ private fun SignedInWorkspace(
             } else {
                 BoxWithConstraints(Modifier.fillMaxSize().background(palette.background)) {
                     val isTabletLayout = maxWidth >= 600.dp
-                    val useFloatingNav = shouldUseFloatingNav(
-                        navStyle = navStyle,
-                        isTabletLayout = isTabletLayout,
-                        uiStyle = uiStyle,
-                    )
+                    // 实验版走自己的导航决策（手机恒为底部胶囊，平板按 nav_style 决定是否用 Rail），
+                    // 原两套风格仍走完全相同的 shouldUseFloatingNav。
+                    val useFloatingNav = if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                        shouldUseExpressiveFloatingNav(
+                            navStyle = navStyle,
+                            isTabletLayout = isTabletLayout,
+                        )
+                    } else {
+                        shouldUseFloatingNav(
+                            navStyle = navStyle,
+                            isTabletLayout = isTabletLayout,
+                            uiStyle = uiStyle,
+                        )
+                    }
                     val isSecondClassTab = activeTab == AppTab.SECOND_CLASS
                     val floatingTabs = remember {
                         AppTab.entries.map { tab ->
@@ -286,6 +406,21 @@ private fun SignedInWorkspace(
                                 outlinedIcon = tab.outlinedIcon,
                                 filledIcon = tab.filledIcon,
                             )
+                        }
+                    }
+                    // 实验版导航项：仅在 Expressive 风格下构建，原两套风格零分配。
+                    val expressiveTabs = remember(uiStyle == UI_STYLE_EXPRESSIVE) {
+                        if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                            AppTab.entries.map { tab ->
+                                ExpressiveNavItem(
+                                    id = tab.name,
+                                    label = tab.label,
+                                    outlinedIcon = tab.outlinedIcon,
+                                    filledIcon = tab.filledIcon,
+                                )
+                            }
+                        } else {
+                            emptyList()
                         }
                     }
 
@@ -315,6 +450,14 @@ private fun SignedInWorkspace(
                                         onChangeUiStyle = changeUiStyle,
                                         onChangeNavStyle = changeNavStyle,
                                         onChangeLiveBlur = changeLiveBlur,
+                                        expressiveDynamicColor = expressiveDynamicColor,
+                                        onChangeExpressiveDynamicColor = changeExpressiveDynamicColor,
+                                        colorPreset = colorPreset,
+                                        onChangeColorPreset = changeColorPreset,
+                                        timetableFontScale = timetableFontScale,
+                                        onChangeTimetableFontScale = changeTimetableFontScale,
+                                        roomColorTheme = roomColorTheme,
+                                        onChangeRoomColorTheme = changeRoomColorTheme,
                                         onExportBackup = {
                                             exportBackup.launch("安理课表备份-${ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}.json")
                                         },
@@ -372,6 +515,7 @@ private fun SignedInWorkspace(
                                                                 }
                                                             },
                                                             modifier = Modifier.fillMaxSize(),
+                                                            uiStyle = uiStyle,
                                                         )
                                                     }
                                                     AppTab.GRADES -> {
@@ -382,6 +526,7 @@ private fun SignedInWorkspace(
                                                             onRefresh = { model.loadGrades(force = true) },
                                                             bottomClearance = tabBottomClearance,
                                                             modifier = Modifier.fillMaxSize(),
+                                                            uiStyle = uiStyle,
                                                         )
                                                     }
                                                     AppTab.FREE_ROOMS -> {
@@ -398,6 +543,8 @@ private fun SignedInWorkspace(
                                                             onSelectDate = model::selectFreeRoomDate,
                                                             onRefresh = { model.loadCampusAndRooms(force = true) },
                                                             bottomClearance = tabBottomClearance,
+                                                            roomColorTheme = roomColorTheme,
+                                                            onSelectRoomColorTheme = changeRoomColorTheme,
                                                             modifier = Modifier.fillMaxSize(),
                                                         )
                                                     }
@@ -445,14 +592,30 @@ private fun SignedInWorkspace(
                             .only(WindowInsetsSides.Bottom)
                             .asPaddingValues()
                             .calculateBottomPadding()
-                        val baseBottomClearance = floatingNavBottomClearance(
-                            visible = showExpandedNav,
-                            navBarInsetBottom = navBottomInset,
-                        )
-                        val timetableClearance = timetableBottomClearance(
-                            baseClearance = baseBottomClearance,
-                            hasBottomOverlayFab = showTimetableFab && showExpandedNav,
-                        )
+                        // 实验版：FAB 与胶囊同基线并排，因此避让只需给胶囊本身留高；
+                        // 原版仍用 floatingNavBottomClearance + timetableBottomClearance（FAB 额外让位）。
+                        val baseBottomClearance = if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                            expressiveNavBottomClearance(
+                                visible = showExpandedNav,
+                                navBarInsetBottom = navBottomInset,
+                            )
+                        } else {
+                            floatingNavBottomClearance(
+                                visible = showExpandedNav,
+                                navBarInsetBottom = navBottomInset,
+                            )
+                        }
+                        val timetableClearance = if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                            expressiveTimetableClearance(
+                                baseClearance = baseBottomClearance,
+                                hasInlineFab = showTimetableFab && showExpandedNav,
+                            )
+                        } else {
+                            timetableBottomClearance(
+                                baseClearance = baseBottomClearance,
+                                hasBottomOverlayFab = showTimetableFab && showExpandedNav,
+                            )
+                        }
                         val secondClassClearance = secondClassBottomClearance(
                             expandedNavVisible = showExpandedNav,
                             navBarInsetBottom = navBottomInset,
@@ -482,41 +645,45 @@ private fun SignedInWorkspace(
                             )
 
                             // Standalone M3 FAB floating above the right side of the bottom capsule
-                            AnimatedVisibility(
-                                visible = showTimetableFab && showExpandedNav,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .zIndex(3f)
-                                    .windowInsetsPadding(
-                                        WindowInsets.safeDrawing.only(
-                                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                            // 实验版此处整体关闭：它的 + 按钮已经并进胶囊同一基线（ExpressiveAddFab），
+                            // 不再有“孤立悬在右上方”的那颗 FAB。
+                            if (uiStyle != UI_STYLE_EXPRESSIVE) {
+                                AnimatedVisibility(
+                                    visible = showTimetableFab && showExpandedNav,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .zIndex(3f)
+                                        .windowInsetsPadding(
+                                            WindowInsets.safeDrawing.only(
+                                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                                            ),
+                                        )
+                                        .padding(
+                                            end = FLOATING_NAV_HORIZONTAL_MARGIN,
+                                            bottom = FLOATING_NAV_BOTTOM_MARGIN +
+                                                FLOATING_NAV_BAR_HEIGHT +
+                                                FLOATING_TIMETABLE_FAB_GAP,
                                         ),
-                                    )
-                                    .padding(
-                                        end = FLOATING_NAV_HORIZONTAL_MARGIN,
-                                        bottom = FLOATING_NAV_BOTTOM_MARGIN +
-                                            FLOATING_NAV_BAR_HEIGHT +
-                                            FLOATING_TIMETABLE_FAB_GAP,
-                                    ),
-                                enter = scaleIn(tween(200), initialScale = 0.78f) + fadeIn(tween(180)),
-                                exit = scaleOut(tween(150), targetScale = 0.78f) + fadeOut(tween(140)),
-                            ) {
-                                FloatingActionButton(
-                                    onClick = { if (!state.busy) openAddCourse() },
-                                    shape = RoundedCornerShape(16.dp),
-                                    containerColor = palette.primaryContainer,
-                                    contentColor = palette.onPrimaryContainer,
-                                    elevation = FloatingActionButtonDefaults.elevation(
-                                        defaultElevation = 4.dp,
-                                        pressedElevation = 6.dp,
-                                    ),
-                                    modifier = Modifier.size(FLOATING_TIMETABLE_FAB_SIZE),
+                                    enter = scaleIn(tween(200), initialScale = 0.78f) + fadeIn(tween(180)),
+                                    exit = scaleOut(tween(150), targetScale = 0.78f) + fadeOut(tween(140)),
                                 ) {
-                                    Icon(
-                                        imageVector = AppIcons.Add,
-                                        contentDescription = "添加课程",
-                                        modifier = Modifier.size(24.dp),
-                                    )
+                                    FloatingActionButton(
+                                        onClick = { if (!state.busy) openAddCourse() },
+                                        shape = RoundedCornerShape(16.dp),
+                                        containerColor = palette.primaryContainer,
+                                        contentColor = palette.onPrimaryContainer,
+                                        elevation = FloatingActionButtonDefaults.elevation(
+                                            defaultElevation = 4.dp,
+                                            pressedElevation = 6.dp,
+                                        ),
+                                        modifier = Modifier.size(FLOATING_TIMETABLE_FAB_SIZE),
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Add,
+                                            contentDescription = "添加课程",
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
                                 }
                             }
 
@@ -531,25 +698,57 @@ private fun SignedInWorkspace(
                                         ),
                                     )
                                     .padding(bottom = FLOATING_NAV_BOTTOM_MARGIN),
-                                enter = slideInVertically(tween(240)) { it } + fadeIn(tween(200)),
-                                exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(160)),
+                                enter = if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                                    slideInVertically(ExpressiveMotion.spatialMedium()) { it } +
+                                        fadeIn(ExpressiveMotion.effectFast())
+                                } else {
+                                    slideInVertically(tween(240)) { it } + fadeIn(tween(200))
+                                },
+                                exit = if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                                    slideOutVertically(ExpressiveMotion.spatialMedium()) { it } +
+                                        fadeOut(ExpressiveMotion.effectFast())
+                                } else {
+                                    slideOutVertically(tween(200)) { it } + fadeOut(tween(160))
+                                },
                             ) {
-                                FloatingLiquidGlassNavBar(
-                                    tabs = floatingTabs,
-                                    selectedIndex = activeTab.ordinal,
-                                    onSelect = { idx ->
-                                        val target = AppTab.entries[idx]
-                                        activeTabName = target.name
-                                        secondClassBarCollapsed = target == AppTab.SECOND_CLASS
-                                    },
-                                    onReselect = { idx ->
-                                        if (AppTab.entries[idx] == AppTab.SECOND_CLASS) {
-                                            secondClassBarCollapsed = true
-                                        }
-                                    },
-                                    hazeState = hazeState,
-                                    liveBlurEnabled = activeLiveBlur,
-                                )
+                                if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                                    ExpressiveNavDock(
+                                        tabs = expressiveTabs,
+                                        selectedIndex = activeTab.ordinal,
+                                        onSelect = { idx ->
+                                            val target = AppTab.entries[idx]
+                                            activeTabName = target.name
+                                            secondClassBarCollapsed = target == AppTab.SECOND_CLASS
+                                        },
+                                        onReselect = { idx ->
+                                            if (AppTab.entries[idx] == AppTab.SECOND_CLASS) {
+                                                secondClassBarCollapsed = true
+                                            }
+                                        },
+                                        showAddFab = showTimetableFab && showExpandedNav,
+                                        onAddCourse = { if (!state.busy) openAddCourse() },
+                                        hazeState = hazeState,
+                                        liveBlurEnabled = activeLiveBlur,
+                                        syncing = state.busy,
+                                    )
+                                } else {
+                                    FloatingLiquidGlassNavBar(
+                                        tabs = floatingTabs,
+                                        selectedIndex = activeTab.ordinal,
+                                        onSelect = { idx ->
+                                            val target = AppTab.entries[idx]
+                                            activeTabName = target.name
+                                            secondClassBarCollapsed = target == AppTab.SECOND_CLASS
+                                        },
+                                        onReselect = { idx ->
+                                            if (AppTab.entries[idx] == AppTab.SECOND_CLASS) {
+                                                secondClassBarCollapsed = true
+                                            }
+                                        },
+                                        hazeState = hazeState,
+                                        liveBlurEnabled = activeLiveBlur,
+                                    )
+                                }
                             }
 
                             AnimatedVisibility(
@@ -566,19 +765,69 @@ private fun SignedInWorkspace(
                                         end = COLLAPSED_NAV_DOT_END_MARGIN,
                                         bottom = COLLAPSED_NAV_DOT_BOTTOM_MARGIN,
                                     ),
-                                enter = scaleIn(tween(200), initialScale = 0.72f) + fadeIn(tween(180)),
-                                exit = scaleOut(tween(150), targetScale = 0.72f) + fadeOut(tween(140)),
+                                enter = if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                                    scaleIn(ExpressiveMotion.spatialBouncy(), initialScale = 0.72f) +
+                                        fadeIn(ExpressiveMotion.effectFast())
+                                } else {
+                                    scaleIn(tween(200), initialScale = 0.72f) + fadeIn(tween(180))
+                                },
+                                exit = if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                                    scaleOut(ExpressiveMotion.spatialBouncy(), targetScale = 0.72f) +
+                                        fadeOut(ExpressiveMotion.effectFast())
+                                } else {
+                                    scaleOut(tween(150), targetScale = 0.72f) + fadeOut(tween(140))
+                                },
                             ) {
-                                CollapsedLiquidGlassNavDot(
-                                    onClick = { secondClassBarCollapsed = false },
-                                )
+                                if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                                    ExpressiveCollapsedNavDot(
+                                        onClick = { secondClassBarCollapsed = false },
+                                    )
+                                } else {
+                                    CollapsedLiquidGlassNavDot(
+                                        onClick = { secondClassBarCollapsed = false },
+                                    )
+                                }
                             }
                         }
                     } else if (isTabletLayout) {
                         // Tablet & Foldables Unfolded: Left NavigationRail + Main Content (Zero Haze)
                         Row(Modifier.fillMaxSize()) {
                             if (!settings) {
-                                NavigationRail(
+                                if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                                    ExpressiveNavigationRail(
+                                        tabs = expressiveTabs,
+                                        selectedIndex = activeTab.ordinal,
+                                        onSelect = { idx ->
+                                            activeTabName = AppTab.entries[idx].name
+                                            secondClassBarCollapsed = false
+                                        },
+                                        showAddFab = showTimetableFab,
+                                        onAddCourse = { if (!state.busy) openAddCourse() },
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White)
+                                                .border(0.6.dp, palette.outlineVariant, CircleShape)
+                                                .padding(3.dp),
+                                        ) {
+                                            Image(
+                                                painter = painterResource(R.drawable.ic_aust_logo),
+                                                contentDescription = "安理课表",
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            "安理课表",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.textPrimary,
+                                        )
+                                    }
+                                } else {
+                                    NavigationRail(
                                     containerColor = if (palette.isClassic) palette.surface else palette.surfaceContainer,
                                     modifier = Modifier.fillMaxHeight(),
                                     windowInsets = WindowInsets.safeDrawing.only(
@@ -659,8 +908,9 @@ private fun SignedInWorkspace(
                                             ),
                                         )
                                     }
+                                    }
+                                    VerticalDivider(thickness = 0.6.dp, color = palette.outlineVariant.copy(alpha = 0.55f))
                                 }
-                                VerticalDivider(thickness = 0.6.dp, color = palette.outlineVariant.copy(alpha = 0.55f))
                             }
                             tabsContent(
                                 Modifier
@@ -1062,6 +1312,7 @@ private fun SignedInWorkspace(
                 course.name,
                 palette.isDark,
                 uiStyle = if (palette.isClassic) UI_STYLE_CLASSIC else UI_STYLE_M3,
+                overrideIndex = LocalCourseColorOverrides.current[course.name],
             )
             val sourceLabel = when {
                 course.manual -> "手动添加"
@@ -1160,6 +1411,14 @@ private fun SignedInWorkspace(
                         }
                     }
 
+                    val detailColorEditor = LocalCourseColorEditor.current
+                    val detailColorOverrides = LocalCourseColorOverrides.current
+                    CourseColorPickerRow(
+                        courseName = course.name,
+                        currentIndex = detailColorOverrides[course.name],
+                        onPick = { index -> detailColorEditor(course.name, index) },
+                    )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1247,12 +1506,43 @@ private fun TimetableTabContent(
     onCourseClick: (SchoolCourse) -> Unit,
     onCourseLongClick: (SchoolCourse) -> Unit,
     modifier: Modifier = Modifier,
+    uiStyle: String = UI_STYLE_M3,
 ) {
     val palette = LocalAppPalette.current
     val state = model.state
     val semester = state.stored?.download?.semester
     val preview = state.stored?.week((pager.settledPage + 1).coerceAtMost(semester?.weekCount ?: 1))
     val hasBusinessSwitcher = state.signedIn && state.viewingCurrent && state.businesses.size > 1
+
+    // ---- 实验分支：Material 3 Expressive（流光实验版）----
+    // 整段在独立文件中实现，这里只做“分流 + 把私有 WeekTimeline 作为插槽注入”，
+    // 原 m3 / classic 的渲染路径一个字符都没有改动。
+    if (uiStyle == UI_STYLE_EXPRESSIVE) {
+        ExpressiveTimetablePage(
+            model = model,
+            pager = pager,
+            now = now,
+            hasAvailableUpdate = hasAvailableUpdate,
+            bottomClearance = bottomClearance,
+            onChooseWeek = onChooseWeek,
+            onGoToWeek = onGoToWeek,
+            onOpenSettings = onOpenSettings,
+            gridSlot = { weekPreview, clearance ->
+                WeekTimeline(
+                    preview = weekPreview,
+                    now = now,
+                    bottomClearance = clearance,
+                    onCourse = onCourseClick,
+                    onEdit = onCourseLongClick,
+                    modifier = Modifier.fillMaxSize(),
+                    expressiveScroll = clearance > 0.dp,
+                    expressiveStyle = true,
+                )
+            },
+            modifier = modifier,
+        )
+        return
+    }
 
     Column(modifier.background(palette.background)) {
         Column(
@@ -1436,6 +1726,14 @@ private fun SettingsPage(
     onChangeUiStyle: (String) -> Unit,
     onChangeNavStyle: (String) -> Unit,
     onChangeLiveBlur: (Boolean) -> Unit,
+    expressiveDynamicColor: Boolean,
+    onChangeExpressiveDynamicColor: (Boolean) -> Unit,
+    colorPreset: String,
+    onChangeColorPreset: (String) -> Unit,
+    timetableFontScale: Float,
+    onChangeTimetableFontScale: (Float) -> Unit,
+    roomColorTheme: String,
+    onChangeRoomColorTheme: (String) -> Unit,
     onExportBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
     onOpenPortal: () -> Unit,
@@ -1489,22 +1787,41 @@ private fun SettingsPage(
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                 )
                 listOf(
-                    Triple(UI_STYLE_M3, "Material 3 现代（默认）", "Tonal 色阶层级、无边框课表块、悬浮胶囊底栏与独立添加钮"),
+                    Triple(UI_STYLE_EXPRESSIVE, "Material 3 Expressive（推荐）", "Google AI 时代多色流光、实时磨砂胶囊、异形几何与弹簧动效"),
+                    Triple(UI_STYLE_M3, "Material 3 现代", "Tonal 色阶层级、无边框课表块、悬浮胶囊底栏与独立添加钮"),
                     Triple(UI_STYLE_CLASSIC, "经典原版", "冷灰蓝配色、1dp 课表细边框、贴边底栏与顶栏快速入口"),
-                ).forEach { (value, label, desc) ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .selectable(selected = uiStyle == value, role = Role.RadioButton, onClick = { onChangeUiStyle(value) })
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = uiStyle == value, onClick = null)
-                        Column(Modifier.padding(start = 12.dp)) {
-                            Text(label, fontSize = 14.5.sp, color = palette.textPrimary)
-                            Text(desc, fontSize = 11.5.sp, lineHeight = 16.sp, color = palette.textSecondary)
+                ).let { options ->
+                    if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                        // Pixel 风格分段卡片：外侧大圆角 + 内侧小圆角，按压时圆角弹性鼓起。
+                        ExpressiveSegmentedGroup {
+                            options.forEachIndexed { index, (value, label, desc) ->
+                                ExpressiveChoiceItem(
+                                    index = index,
+                                    count = options.size,
+                                    selected = uiStyle == value,
+                                    title = label,
+                                    subtitle = desc,
+                                    onClick = { onChangeUiStyle(value) },
+                                )
+                            }
+                        }
+                    } else {
+                        options.forEach { (value, label, desc) ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 56.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .selectable(selected = uiStyle == value, role = Role.RadioButton, onClick = { onChangeUiStyle(value) })
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = uiStyle == value, onClick = null)
+                                Column(Modifier.padding(start = 12.dp)) {
+                                    Text(label, fontSize = 14.5.sp, color = palette.textPrimary)
+                                    Text(desc, fontSize = 11.5.sp, lineHeight = 16.sp, color = palette.textSecondary)
+                                }
+                            }
                         }
                     }
                 }
@@ -1536,6 +1853,118 @@ private fun SettingsPage(
                         Text(label, fontSize = 14.5.sp, color = palette.textPrimary, modifier = Modifier.padding(start = 12.dp))
                     }
                 }
+
+                if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = palette.gridLine,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                    Text(
+                        "配色方案",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                    )
+                    Text(
+                        "除了「跟随壁纸」外，另外内置了 8 套高饱和度色板：均由同一套 M3 色调阶梯生成，深浅模式自动适配。",
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        color = palette.textSecondary,
+                        modifier = Modifier.padding(horizontal = 4.dp).padding(bottom = 6.dp),
+                    )
+                    ExpressiveSegmentedGroup {
+                        ColorPresets.forEachIndexed { index, preset ->
+                            ExpressivePresetItem(
+                                index = index,
+                                count = ColorPresets.size,
+                                selected = colorPreset == preset.id,
+                                preset = preset,
+                                enabled = !preset.isDynamic || supportsDynamicColor(),
+                                onClick = { onChangeColorPreset(preset.id) },
+                            )
+                        }
+                    }
+                }
+
+                if (uiStyle != UI_STYLE_CLASSIC && navStyle != NAV_STYLE_CLASSIC) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = palette.gridLine,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                    val blurDesc = when {
+                        isVirtualizedAndroidContainer ->
+                            "已检测到兼容容器环境（如卓易通），自动禁用实时模糊与着色器以防闪退与白屏"
+                        !blurSupported ->
+                            "当前系统版本不支持硬件实时模糊（需 Android 12+），已使用高对比度实色胶囊"
+                        else ->
+                            "默认开启以呈现悬浮底栏实时磨砂与 Gemini 多色流光；关闭后切换为纯实色胶囊"
+                    }
+                    if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                        ExpressiveSwitchItem(
+                            index = 0,
+                            count = 1,
+                            title = "实时磨砂与流光效果",
+                            subtitle = blurDesc,
+                            checked = liveBlur && blurSupported,
+                            enabled = blurSupported,
+                            onCheckedChange = onChangeLiveBlur,
+                        )
+                    } else {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 56.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    "实时背景模糊与光效",
+                                    fontSize = 14.5.sp,
+                                    color = if (blurSupported) palette.textPrimary else palette.textMuted,
+                                )
+                                Text(
+                                    blurDesc,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
+                                    color = palette.textSecondary,
+                                )
+                            }
+                            Switch(
+                                checked = liveBlur && blurSupported,
+                                enabled = blurSupported,
+                                onCheckedChange = onChangeLiveBlur,
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = palette.gridLine,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                Text(
+                    "课表字号",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+                Text(
+                    "只影响课表格子里的课名、教室与时间轴刻度，不放大顶栏与底栏；字太小或晚课块挤时可切「大 / 特大」。",
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    color = palette.textSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp).padding(bottom = 8.dp),
+                )
+                TimetableFontScaleSelector(
+                    value = timetableFontScale,
+                    onChange = onChangeTimetableFontScale,
+                )
             }
 
             // Group 2: 导航栏布局
@@ -1552,68 +1981,81 @@ private fun SettingsPage(
                     ),
                     Triple(NAV_STYLE_FLOATING, "悬浮胶囊底栏", "手机与平板统一采用底部居中悬浮胶囊"),
                     Triple(NAV_STYLE_CLASSIC, "经典贴边布局", "统一采用平板左侧栏与手机贴边底栏，兼容更稳"),
-                ).forEach { (value, label, desc) ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .selectable(selected = navStyle == value, role = Role.RadioButton, onClick = { onChangeNavStyle(value) })
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = navStyle == value, onClick = null)
-                        Column(Modifier.padding(start = 12.dp)) {
-                            Text(label, fontSize = 14.5.sp, color = palette.textPrimary)
-                            Text(desc, fontSize = 11.5.sp, lineHeight = 16.sp, color = palette.textSecondary)
+                ).let { options ->
+                    if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                        ExpressiveSegmentedGroup {
+                            options.forEachIndexed { index, (value, label, desc) ->
+                                ExpressiveChoiceItem(
+                                    index = index,
+                                    count = options.size,
+                                    selected = navStyle == value,
+                                    title = label,
+                                    subtitle = desc,
+                                    onClick = { onChangeNavStyle(value) },
+                                )
+                            }
                         }
-                    }
-                }
-
-                if (navStyle != NAV_STYLE_CLASSIC) {
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = palette.gridLine,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                "实时背景模糊与光效",
-                                fontSize = 14.5.sp,
-                                color = if (blurSupported) palette.textPrimary else palette.textMuted,
-                            )
-                            Text(
-                                when {
-                                    isVirtualizedAndroidContainer ->
-                                        "已检测到兼容容器环境（如卓易通），自动禁用实时模糊以防闪退与白屏"
-                                    !blurSupported ->
-                                        "当前系统版本不支持硬件实时模糊（需 Android 12+），已使用高对比度实色胶囊"
-                                    else ->
-                                        "默认关闭以呈现纯粹 M3 实色悬浮胶囊；开启后底栏将实时透出下方色彩"
-                                },
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp,
-                                color = palette.textSecondary,
-                            )
+                    } else {
+                        options.forEach { (value, label, desc) ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 56.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .selectable(selected = navStyle == value, role = Role.RadioButton, onClick = { onChangeNavStyle(value) })
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = navStyle == value, onClick = null)
+                                Column(Modifier.padding(start = 12.dp)) {
+                                    Text(label, fontSize = 14.5.sp, color = palette.textPrimary)
+                                    Text(desc, fontSize = 11.5.sp, lineHeight = 16.sp, color = palette.textSecondary)
+                                }
+                            }
                         }
-                        Switch(
-                            checked = liveBlur && blurSupported,
-                            enabled = blurSupported,
-                            onCheckedChange = onChangeLiveBlur,
-                        )
                     }
                 }
             }
 
             // Group 3: 学期与数据备份
             SettingsSectionCard(title = "学期与数据互通", shape = cardShape, border = cardBorder) {
+                if (uiStyle == UI_STYLE_EXPRESSIVE) {
+                    // Pixel 风格分段卡片：学期选择 + 备份互通操作
+                    ExpressiveSegmentedGroup {
+                        ExpressiveActionItem(
+                            index = 0,
+                            count = 3,
+                            title = "当前学期",
+                            subtitle = semesterLabel ?: "点击选择或拉取学校学期",
+                            enabled = !state.busy,
+                            onClick = onChooseSemester,
+                            trailing = {
+                                Icon(
+                                    imageVector = AppIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = palette.textMuted,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                        )
+                        ExpressiveActionItem(
+                            index = 1,
+                            count = 3,
+                            title = "导出备份",
+                            subtitle = "导出 shike-timetable v1 JSON，兼容纯血鸿蒙版",
+                            enabled = !state.busy && state.stored != null && !state.storageProblem,
+                            onClick = onExportBackup,
+                        )
+                        ExpressiveActionItem(
+                            index = 2,
+                            count = 3,
+                            title = "恢复备份",
+                            subtitle = "从 JSON 恢复课表与本地调课，覆盖前会二次确认",
+                            enabled = !state.busy,
+                            onClick = onRestoreBackup,
+                        )
+                    }
+                } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1668,6 +2110,7 @@ private fun SettingsPage(
                         shape = CircleShape,
                         modifier = Modifier.weight(1f),
                     ) { Text("恢复备份") }
+                }
                 }
             }
 
@@ -2104,15 +2547,28 @@ private fun WeekTimeline(
     onCourse: (SchoolCourse) -> Unit,
     onEdit: (SchoolCourse) -> Unit,
     modifier: Modifier,
+    // 实验版专用：画布铺满可视区（含悬浮胶囊下方）+ 底部 Spacer 避让，
+    // 使粉彩课程块能真正滑过胶囊下方，Haze 才有内容可采样。默认 false，原两套风格行为不变。
+    expressiveScroll: Boolean = false,
+    // Expressive 皮肤标识：仅影响“今天”异形徽章与课程块圆角，默认 false。
+    expressiveStyle: Boolean = false,
 ) {
     val palette = LocalAppPalette.current
+    // 用户在设置里调的课表字号倍率（默认 1.0，只影响格子内文字）
+    val gridScale = LocalTimetableFontScale.current
+    // 每门课的自定义颜色（按课程名映射）
+    val colorOverrides = LocalCourseColorOverrides.current
     val first = preview.semester.start
         .with(TemporalAdjusters.previousOrSame(preview.semester.weekStart))
         .plusWeeks((preview.week - 1).toLong())
     val today = now.toLocalDate()
     val nowMinutes = now.hour * 60 + now.minute
-    val showNowLine = nowMinutes in 480..1320
-    val nowFraction = if (showNowLine) timelineFraction(nowMinutes - 480) else -1f
+    val endMinutes = remember(preview.courses, nowMinutes) {
+        resolveTimelineEndMinutes(preview.courses, nowMinutes)
+    }
+    val hourLabels = remember(endMinutes) { timelineHourLabels(endMinutes) }
+    val showNowLine = nowMinutes in TIMELINE_START_MINUTES..endMinutes
+    val nowFraction = if (showNowLine) timelineFraction(nowMinutes, endMinutes) else -1f
 
     // Clamp fontScale slightly inside the dense 7-column timetable grid so large system fonts don't burst narrow cells.
     val baseDensity = LocalDensity.current
@@ -2131,7 +2587,7 @@ private fun WeekTimeline(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
-                    Text("时间", fontSize = 9.5.sp, color = palette.textMuted)
+                    Text("时间", fontSize = 9.5.sp.scaledBy(gridScale), color = palette.textMuted)
                 }
                 repeat(7) { day ->
                     val date = first.plusDays(day.toLong())
@@ -2142,22 +2598,39 @@ private fun WeekTimeline(
                     ) {
                         Text(
                             "周${"一二三四五六日"[date.dayOfWeek.value - 1]}",
-                            fontSize = 10.sp,
+                            fontSize = 10.sp.scaledBy(gridScale),
                             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
                             color = if (isToday) palette.primary else palette.textSecondary,
                         )
                         Box(
                             Modifier
                                 .padding(top = 2.dp)
-                                .clip(if (palette.isClassic) RoundedCornerShape(10.dp) else CircleShape)
+                                .clip(
+                                    when {
+                                        !isToday -> if (palette.isClassic) {
+                                            RoundedCornerShape(10.dp)
+                                        } else if (expressiveStyle) {
+                                            RoundedCornerShape(10.dp)
+                                        } else {
+                                            CircleShape
+                                        }
+                                        // Expressive：今天用官方 MaterialShapes 异形几何徽章
+                                        expressiveStyle -> MaterialShapes.Cookie7Sided.toShape()
+                                        palette.isClassic -> RoundedCornerShape(10.dp)
+                                        else -> CircleShape
+                                    },
+                                )
                                 .background(if (isToday) palette.primary else Color.Transparent)
-                                .padding(horizontal = 7.dp, vertical = 2.5.dp),
+                                .padding(
+                                    horizontal = if (isToday && expressiveStyle) 9.dp else 7.dp,
+                                    vertical = if (isToday && expressiveStyle) 3.5.dp else 2.5.dp,
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 "${date.monthValue}/${date.dayOfMonth}",
-                                fontSize = 10.sp,
-                                lineHeight = 11.sp,
+                                fontSize = 10.sp.scaledBy(gridScale),
+                                lineHeight = 11.sp.scaledBy(gridScale),
                                 fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
                                 style = TabularNumberStyle.copy(
                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -2179,12 +2652,20 @@ private fun WeekTimeline(
 
             // Adaptive 08:00-22:00 full-day grid
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val metrics = computeTimelineGridMetrics(
-                    availableHeight = maxHeight,
-                    bottomClearance = bottomClearance,
-                    minComfortHeight = MIN_COMFORT_GRID_HEIGHT,
-                    scrollComfortHeight = SCROLL_COMFORT_GRID_HEIGHT,
-                )
+                val metrics = if (expressiveScroll) {
+                    expressiveTimelineGridMetrics(
+                        availableHeight = maxHeight,
+                        bottomClearance = bottomClearance,
+                        scrollComfortHeight = SCROLL_COMFORT_GRID_HEIGHT,
+                    )
+                } else {
+                    computeTimelineGridMetrics(
+                        availableHeight = maxHeight,
+                        bottomClearance = bottomClearance,
+                        minComfortHeight = MIN_COMFORT_GRID_HEIGHT,
+                        scrollComfortHeight = SCROLL_COMFORT_GRID_HEIGHT,
+                    )
+                }
                 val gridCanvasHeight = metrics.canvasHeight
                 val scrollModifier = if (metrics.needsScroll) {
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -2195,11 +2676,10 @@ private fun WeekTimeline(
                 val dayColWidth = ((maxWidth - 44.dp) / 7f).coerceAtLeast(1.dp)
 
                 Column(scrollModifier) {
+                    // 画布上下各留半个标签高，让 08:00 / 21:00 的刻度正好压在自己的网格线上且不出界。
                     val labelHeight = with(LocalDensity.current) { 18.sp.toDp() }
-                    val topPad = 4.dp
-                    val bottomPad = 8.dp
-                    val totalHeight = (gridCanvasHeight - labelHeight - topPad - bottomPad).coerceAtLeast(120.dp)
-                    val origin = topPad + labelHeight / 2
+                    val totalHeight = (gridCanvasHeight - labelHeight).coerceAtLeast(120.dp)
+                    val origin = labelHeight / 2
 
                     Row(
                         Modifier
@@ -2207,25 +2687,25 @@ private fun WeekTimeline(
                             .height(gridCanvasHeight)
                             .padding(end = 4.dp),
                     ) {
-                        // Left time axis
+                        // Left time axis：08:00—21:00（存在更晚课时自动延展到 22:00）
                         Box(Modifier.width(40.dp).fillMaxHeight()) {
-                            repeat(15) { hour ->
-                                if (hour != 5) {
-                                    Box(
-                                        Modifier
-                                            .offset(y = topPad + totalHeight * timelineFraction(hour * 60))
-                                            .fillMaxWidth()
-                                            .height(labelHeight),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            "%02d:00".format(hour + 8),
-                                            fontSize = 9.sp,
-                                            lineHeight = 11.sp,
-                                            style = TabularNumberStyle,
-                                            color = palette.textMuted,
+                            hourLabels.forEach { hourOfDay ->
+                                Box(
+                                    Modifier
+                                        .offset(
+                                            y = origin + totalHeight * timelineFraction(hourOfDay * 60, endMinutes) - labelHeight / 2,
                                         )
-                                    }
+                                        .fillMaxWidth()
+                                        .height(labelHeight),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        "%02d:00".format(hourOfDay),
+                                        fontSize = 9.sp.scaledBy(gridScale),
+                                        lineHeight = 11.sp.scaledBy(gridScale),
+                                        style = TabularNumberStyle,
+                                        color = palette.textMuted,
+                                    )
                                 }
                             }
                         }
@@ -2236,23 +2716,22 @@ private fun WeekTimeline(
                             val isToday = date == today
                             Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
                                 Canvas(Modifier.fillMaxWidth().offset(y = origin).height(totalHeight)) {
-                                    repeat(15) { hour ->
-                                        if (hour != 5) {
-                                            val y = size.height * timelineFraction(hour * 60)
-                                            drawLine(palette.gridLine, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-                                        }
+                                    hourLabels.forEach { hourOfDay ->
+                                        val y = size.height * timelineFraction(hourOfDay * 60, endMinutes)
+                                        drawLine(palette.gridLine, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
                                     }
                                     drawLine(palette.gridLine, Offset.Zero, Offset(0f, size.height), strokeWidth = 1f)
                                 }
 
                                 layoutDayCourses(preview.courses.filter { it.date == date }).forEach { placed ->
                                     val course = placed.course
-                                    val startFrac = timelineFraction(course.start.toSecondOfDay() / 60 - 480)
-                                    val endFrac = timelineFraction(course.end.toSecondOfDay() / 60 - 480)
+                                    val startFrac = timelineFraction(course.start.toSecondOfDay() / 60, endMinutes)
+                                    val endFrac = timelineFraction(course.end.toSecondOfDay() / 60, endMinutes)
                                     val token = courseColorFor(
                                         course.name,
                                         palette.isDark,
                                         uiStyle = if (palette.isClassic) UI_STYLE_CLASSIC else UI_STYLE_M3,
+                                        overrideIndex = colorOverrides[course.name],
                                     )
                                     val blockH = (totalHeight * (endFrac - startFrac)).coerceAtLeast(24.dp)
                                     val roomLabel = course.rooms.firstOrNull().orEmpty()
@@ -2272,6 +2751,9 @@ private fun WeekTimeline(
                                         when {
                                             palette.isClassic && isSplit -> 5.dp
                                             palette.isClassic -> 7.dp
+                                            // Expressive：更饱满的 14dp 圆角（并排课略收到 10dp 防止互相粘连）
+                                            expressiveStyle && isSplit -> 10.dp
+                                            expressiveStyle -> 14.dp
                                             isSplit -> 6.dp
                                             else -> 9.dp
                                         },
@@ -2319,7 +2801,7 @@ private fun WeekTimeline(
                                                     isSplit -> 10.sp
                                                     isWideCols -> 11.5.sp
                                                     else -> 10.sp
-                                                },
+                                                }.scaledBy(gridScale),
                                                 lineHeight = 1.15.em,
                                                 style = TextStyle(
                                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -2340,7 +2822,7 @@ private fun WeekTimeline(
                                                         isSplit -> 9.sp
                                                         isWideCols -> 10.sp
                                                         else -> 8.8.sp
-                                                    },
+                                                    }.scaledBy(gridScale),
                                                     lineHeight = 1.15.em,
                                                     style = TextStyle(
                                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
