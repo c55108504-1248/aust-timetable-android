@@ -2,13 +2,16 @@ package cn.aust.mytimetable
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -44,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -197,12 +201,27 @@ internal fun SecondClassTab(
         }
     }
 
+    val fileChooserRelay = remember { PendingFileChooserRelay<Array<Uri>>() }
+    val fileChooserContract = remember { ActivityResultContracts.StartActivityForResult() }
+    val fileChooserLauncher = rememberLauncherForActivityResult(fileChooserContract) { result ->
+        val uris = extractWebFileChooserUris(
+            resultCode = result.resultCode,
+            data = result.data,
+            allowMultiple = fileChooserRelay.pendingAllowMultiple,
+        )
+        fileChooserRelay.complete(uris)
+    }
+    val launchFileChooserState = rememberUpdatedState<(Intent) -> Unit> { intent ->
+        fileChooserLauncher.launch(intent)
+    }
+
     val persistentWebView = remember {
         WebView(context).apply {
             // Standard Android WebView UA — NEVER spoof MicroMessenger (triggers WeChat OAuth white-screen redirect).
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = true
+            settings.allowContentAccess = true
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -213,6 +232,44 @@ internal fun SecondClassTab(
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     progress = newProgress
                     loading = newProgress < 100
+                }
+
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?,
+                ): Boolean {
+                    if (filePathCallback == null) return false
+                    val allowMultiple =
+                        fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+                    val spec = buildWebFileChooserSpec(
+                        acceptTypes = fileChooserParams?.acceptTypes,
+                        allowMultiple = allowMultiple,
+                        extensionToMime = ::resolveMimeTypeForExtension,
+                    )
+                    val candidateIntents = buildWebFileChooserIntents(spec, fileChooserParams)
+                    fileChooserRelay.begin(spec.allowMultiple) { uris ->
+                        filePathCallback.onReceiveValue(uris)
+                    }
+                    var launched = false
+                    for (candidate in candidateIntents) {
+                        try {
+                            launchFileChooserState.value.invoke(candidate)
+                            launched = true
+                            break
+                        } catch (_: ActivityNotFoundException) {
+                            // Try next picker intent
+                        } catch (_: SecurityException) {
+                            // Try next picker intent
+                        }
+                    }
+                    if (launched) {
+                        if (problem.isNotEmpty()) problem = ""
+                    } else {
+                        fileChooserRelay.cancelPending()
+                        problem = "无法打开系统文件选择器，请检查系统相册或文件管理设置"
+                    }
+                    return true
                 }
             }
             webViewClient = object : WebViewClient() {
@@ -258,6 +315,7 @@ internal fun SecondClassTab(
 
     DisposableEffect(Unit) {
         onDispose {
+            fileChooserRelay.cancelPending()
             CookieManager.getInstance().flush()
             persistentWebView.stopLoading()
             persistentWebView.removeJavascriptInterface("HarmonyScanBridge")

@@ -6,7 +6,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $IsWindows) { throw 'This helper uses Windows DPAPI. On other platforms configure your own release signing environment.' }
+$runningOnWindows = ($PSVersionTable.PSVersion.Major -le 5) -or $IsWindows
+if (-not $runningOnWindows) { throw 'This helper uses Windows DPAPI. On other platforms configure your own release signing environment.' }
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $signingDirectory = Join-Path $projectRoot '.signing'
 $signingFile = Join-Path $signingDirectory 'shike-release.p12'
@@ -40,7 +41,12 @@ try {
         Write-Host 'Created project-local signing key. Keep it and a recoverable password backup outside Git.'
     } else {
         $securePassword = Get-Content -Raw -LiteralPath $passwordFile | ConvertTo-SecureString
-        $env:SHIKE_STORE_PASSWORD = ConvertFrom-SecureString -SecureString $securePassword -AsPlainText
+        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+        try {
+            $env:SHIKE_STORE_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+        }
     }
     $env:SHIKE_KEYSTORE_FILE = $signingFile
     $buildArgs = @('--no-daemon', '--no-configuration-cache', '--console=plain')

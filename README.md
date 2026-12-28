@@ -27,7 +27,7 @@
 - **空教室查询**：整页可折叠筛选头 + 吸顶摘要栏、分段日期快速切换、校区/教学楼筛选、按节次一键筛空闲教室、关键词搜索与 6 套高对比互补色占用矩阵。
 - **考试安排**：考场地点、考试时间与自动天数倒计时（支持今天/临近/常规/已结束分级视觉提示）。
 - **第二课堂（`win.9xueqi.com`）+ 原生长焦扫码**：
-  - 内置保活 Web 容器，切换标签不掉登录态；平板端自动适屏居中并支持「宽屏 / 适屏」一键切换。
+  - 内置保活 Web 容器，切换标签不掉登录态；平板端自动适屏居中并支持「宽屏 / 适屏」一键切换；已接入原生系统相册/文件选择器，支持第二课堂作业附件单选与多选上传。
   - 原生桥接 CameraX + ML Kit 扫码引擎，支持 **`1x / 2x / 5x` 变焦档位按钮**、双指捏合无级变焦、手电筒与相册识图（仅优化相机扫码识别体验，不含任何代签、虚拟定位或绕过校验功能）。
 - **手机 & 平板双端自适应**：
   - 手机竖屏（`< 600dp`）：默认 Material 3 Expressive 实时磨砂悬浮胶囊底栏 + 同基线高对比 FAB + Gemini 风格多色 AGSL 边缘流光（原生 Android 12+/13+ 开箱默认开启，设置内可一键关闭；低版本与鸿蒙卓易通自动降级为纯实色安全胶囊）。
@@ -35,19 +35,12 @@
 - **免服务器动态更新检测与测试版回退**：
   - 启动静默检测 + 设置页手动「检查更新」，自动轮询国内加速节点与 GitHub Releases，支持同签名无损覆盖升级（保留全部本地课表与登录态）；公测版支持自主选择是否升级以及内置备份与稳定版回退指引。
 
-## 下载安装
+## 下载安装（永久指向最新版 · `v2.1.0`）
 
-### 稳定版（推荐日常使用 / 回退专用 · `v2.0.4`）
+> `v2.1.0` 正式版与历史版本采用**相同正式签名**，可直接覆盖 `v2.0.x` 与 `v2.1.0-beta.x` 无损升级（保留全部课表、调课与登录态）。如需切换回旧版外观，可在「设置 → 界面风格」一键选择「Material 3 现代」或「经典原版」；如需历史 `v2.0.4` 安装包，可前往 Releases 历史页面获取。
 
-- **国内免代理高速直链（稳定版）**：**[点击直接下载稳定版 `aust-timetable-latest.apk`](https://gh-proxy.com/https://github.com/c55108504-1248/aust-timetable-android/releases/latest/download/aust-timetable-latest.apk)**
-- **GitHub 稳定发布页**：前往 **[Releases 稳定版页面](https://github.com/c55108504-1248/aust-timetable-android/releases/latest)** 下载 `.apk` 安装包（已验证兼容 Android 手机、安卓平板及华为鸿蒙手机卓易通环境）。
-
-### 公测版（Material 3 Expressive & Google AI 时代融合视觉 · `v2.1.0-beta.5`，可选安装）
-
-> 公测版与稳定版采用**相同正式签名**，可直接覆盖 `v2.0.x` 与旧测试版无损升级（保留全部课表、调课与登录态），**非强制安装**。安装后如需还原旧版外观，可直接在「设置 → 界面风格」一键切换「Material 3 现代」或「经典原版」；如需彻底回退至 `v2.0.4` 稳定版安装包，请在设置中先导出课表 JSON 备份，卸载公测版后安装上方 `v2.0.4` 稳定版并恢复备份即可无损回退。
-
-- **国内免代理高速直链（公测版）**：**[点击下载公测版 `aust-timetable-v2.1.0-beta.5.apk`](https://gh-proxy.com/https://github.com/c55108504-1248/aust-timetable-android/releases/download/v2.1.0-beta.5/aust-timetable-v2.1.0-beta.5.apk)**
-- **GitHub 公测发布页**：前往 **[v2.1.0-beta.5 Pre-release 页面](https://github.com/c55108504-1248/aust-timetable-android/releases/tag/v2.1.0-beta.5)** 查看完整更新日志与校验和。
+- **国内免代理高速直链（推荐）**：**[点击直接下载最新版 `aust-timetable-latest.apk`](https://gh-proxy.com/https://github.com/c55108504-1248/aust-timetable-android/releases/latest/download/aust-timetable-latest.apk)**
+- **GitHub 官方发布页**：前往 **[Releases 最新版页面](https://github.com/c55108504-1248/aust-timetable-android/releases/latest)** 下载 `.apk` 安装包（已验证兼容 Android 手机、安卓平板及华为鸿蒙手机卓易通环境）。
 
 ## 本地构建
 
